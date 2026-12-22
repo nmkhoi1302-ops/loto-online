@@ -37,4 +37,10 @@ function winningRows(ticket, called) {
   return ticket.map((row, i) => (row.filter(Boolean).every(n => set.has(n)) ? i : -1)).filter(i => i >= 0);
 }
 
-module.exports = { makeTicket, newBag, winningRows };
+// Chỉ số các hàng đang "đợi": đã ra 4 số, còn thiếu 1
+function waitingRows(ticket, called) {
+  const set = new Set(called);
+  return ticket.map((row, i) => (row.filter(n => n && set.has(n)).length === 4 ? i : -1)).filter(i => i >= 0);
+}
+
+module.exports = { makeTicket, newBag, winningRows, waitingRows };

@@ -3,12 +3,21 @@ const http = require('http');
 const crypto = require('crypto');
 const express = require('express');
 const { Server } = require('socket.io');
-const { makeTicket, newBag, winningRows } = require('./game');
+const { makeTicket, newBag, winningRows, waitingRows } = require('./game');
 
 const MAX_PLAYERS = 15;
 const SPEEDS = [3, 5, 7, 10];             // giây giữa 2 số
 const FALSE_KINH_COOLDOWN = 10_000;       // chống bấm Kinh bừa
 const EMPTY_ROOM_TTL = 30 * 60_000;
+const CLAIM_MS = Number(process.env.CLAIM_MS) || 5000;       // chờ người kinh cùng lúc
+const TIEBREAK_MS = Number(process.env.TIEBREAK_MS) || 8000; // quá giờ thì tự bốc
+const TAUNTS = [
+  'đang đợi rồi, mấy người liệu hồn! 😏',
+  'còn đúng 1 số nữa thôi, chuẩn bị chúc mừng đi! 😎',
+  'đợi nè! Ai rảnh thì vỗ tay trước đi 👏',
+  'sắp kinh rồi, buồn giùm mấy người ghê 🤭',
+  'đang đợi! Tim ai đập nhanh thì giơ tay 💓',
+];
 
 const app = express();
 app.use(express.static(path.join(__dirname, 'public')));
@@ -21,12 +30,16 @@ const cleanName = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 16);
 function publicState(room) {
   return {
     code: room.code,
-    status: room.status,                  // waiting | playing | paused | ended
+    status: room.status,                  // waiting | playing | paused | claiming | tiebreak | ended
+    round: room.round,
+    contest: room.contest && {
+      players: room.contest.players.map(p => ({ id: p.id, name: p.name, draw: room.contest.draws.get(p.id) ?? null })),
+    },
     speed: room.speed,
     called: room.called,
     winner: room.winner,
     players: [...room.players.values()].map(p => ({
-      id: p.id, name: p.name, online: !!p.socketId, host: p.id === room.hostId, wins: p.wins,
+      id: p.id, name: p.name, online: !!p.socketId, host: p.id === room.hostId, wins: p.wins, waiting: p.waitRows.size > 0,
     })),
   };
 }
@@ -47,7 +60,42 @@ function draw(room) {
 
 function resetRound(room) {
   stopTimer(room);
-  Object.assign(room, { status: 'waiting', bag: newBag(), called: [], winner: null });
+  clearTimeout(room.phaseTimer);
+  room.players.forEach(p => p.waitRows.clear());
+  Object.assign(room, { status: 'waiting', bag: newBag(), called: [], winner: null, contest: null, round: (room.round || 0) + 1 });
+}
+
+function declareWinner(room, player, draws) {
+  clearTimeout(room.phaseTimer);
+  player.wins++;
+  const row = winningRows(player.ticket, room.called)[0];
+  room.winner = { name: player.name, numbers: player.ticket[row].filter(Boolean), draws };
+  room.status = 'ended';
+  room.contest = null;
+  broadcast(room);
+}
+
+// Hết giờ nhận Kinh: 1 người thì thắng luôn, nhiều người thì bốc số phân thắng bại
+function closeClaims(room) {
+  clearTimeout(room.phaseTimer);
+  const { players } = room.contest;
+  if (players.length === 1) return declareWinner(room, players[0]);
+  room.status = 'tiebreak';
+  room.phaseTimer = setTimeout(() => players.forEach(p => drawLot(room, p)), TIEBREAK_MS);
+  broadcast(room);
+}
+
+// Mỗi người bốc 1 số không trùng nhau, số lớn nhất thắng
+function drawLot(room, player) {
+  const c = room.contest;
+  if (room.status !== 'tiebreak' || !c.players.includes(player) || c.draws.has(player.id)) return;
+  let n;
+  do { n = crypto.randomInt(1, 91); } while ([...c.draws.values()].includes(n));
+  c.draws.set(player.id, n);
+  if (c.draws.size < c.players.length) return broadcast(room);
+  const result = c.players.map(p => ({ name: p.name, draw: c.draws.get(p.id) })).sort((a, b) => b.draw - a.draw);
+  const best = c.players.find(p => c.draws.get(p.id) === result[0].draw);
+  declareWinner(room, best, result);
 }
 
 function createRoom() {
@@ -103,7 +151,7 @@ io.on('connection', socket => {
       if (target && [...target.players.values()].some(x => x.name.toLowerCase() === nick.toLowerCase()))
         return reply({ error: 'Tên này có người dùng rồi.' });
       target = target || createRoom();
-      p = { id: crypto.randomUUID(), token: crypto.randomUUID(), name: nick, ticket: makeTicket(), wins: 0, blockedUntil: 0 };
+      p = { id: crypto.randomUUID(), token: crypto.randomUUID(), name: nick, ticket: makeTicket(), wins: 0, blockedUntil: 0, waitRows: new Set() };
       target.players.set(p.id, p);
     }
     if (p.socketId && p.socketId !== socket.id) io.sockets.sockets.get(p.socketId)?.disconnect(true);
@@ -119,6 +167,7 @@ io.on('connection', socket => {
   socket.on('newTicket', reply => {
     if (!room || room.status !== 'waiting' || typeof reply !== 'function') return;
     player.ticket = makeTicket();
+    player.waitRows.clear();
     reply(player.ticket);
   });
 
@@ -147,19 +196,37 @@ io.on('connection', socket => {
 
   // Server tự đối chiếu, không tin dữ liệu từ máy người chơi
   socket.on('kinh', () => {
-    if (!room || room.status === 'waiting' || room.winner) return;
+    if (!room || !['playing', 'paused', 'ended', 'claiming'].includes(room.status) || room.winner) return;
+    if (room.contest?.players.includes(player)) return;
     if (Date.now() < player.blockedUntil) return socket.emit('notice', 'Chờ vài giây rồi hãy Kinh tiếp.');
-    const rows = winningRows(player.ticket, room.called);
-    if (!rows.length) {
+    if (!winningRows(player.ticket, room.called).length) {
       player.blockedUntil = Date.now() + FALSE_KINH_COOLDOWN;
       return notice(room, `${player.name} kinh trật! 😜`);
     }
-    stopTimer(room);
-    room.status = 'ended';
-    player.wins++;
-    room.winner = { name: player.name, numbers: player.ticket[rows[0]].filter(Boolean) };
+    if (!room.contest) {
+      stopTimer(room);
+      room.status = 'claiming';
+      room.contest = { players: [], draws: new Map() };
+      const r = room;
+      r.phaseTimer = setTimeout(() => closeClaims(r), CLAIM_MS);
+    }
+    room.contest.players.push(player);
+    // Không còn ai khác đủ hàng thì khỏi chờ
+    const pending = [...room.players.values()]
+      .some(p => !room.contest.players.includes(p) && winningRows(p.ticket, room.called).length);
+    if (pending) broadcast(room); else closeClaims(room);
+  });
+
+  socket.on('doi', () => {
+    if (!room || !['playing', 'paused'].includes(room.status)) return;
+    const fresh = waitingRows(player.ticket, room.called).filter(i => !player.waitRows.has(i));
+    if (!fresh.length) return;
+    fresh.forEach(i => player.waitRows.add(i));
+    io.to(room.code).emit('taunt', `${player.name} ${TAUNTS[crypto.randomInt(TAUNTS.length)]}`);
     broadcast(room);
   });
+
+  socket.on('draw', () => { if (room) drawLot(room, player); });
 
   socket.on('exit', () => leave(true));
   socket.on('disconnect', () => leave(false));

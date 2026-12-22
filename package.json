@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "main": "server.js",
-  "scripts": { "start": "node server.js", "test": "node test.js" },
+  "scripts": { "start": "node server.js", "test": "node test.js && node test2.js" },
   "dependencies": { "express": "^4.21.0", "socket.io": "^4.8.0" },
   "devDependencies": { "socket.io-client": "^4.8.0" },
   "engines": { "node": ">=18" }
