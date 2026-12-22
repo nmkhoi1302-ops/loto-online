@@ -46,6 +46,7 @@
 
     <div id="ticket"></div>
     <div class="actions">
+      <button id="doiBtn" disabled>ĐỢI 😏</button>
       <button id="kinhBtn">KINH!</button>
       <button id="ticketBtn">Đổi tờ khác</button>
     </div>
@@ -54,6 +55,20 @@
     <h2>Người chơi (<span id="count"></span>)</h2>
     <ul id="players"></ul>
   </main>
+
+  <div id="tauntBox" hidden></div>
+
+  <div id="overlay" hidden>
+    <canvas id="fireworks"></canvas>
+    <div class="card">
+      <div id="cardTitle"></div>
+      <div id="cardName"></div>
+      <div id="cardInfo"></div>
+      <ul id="cardList"></ul>
+      <button id="drawBtn">🎲 Bốc số</button>
+      <button id="closeBtn">Đóng</button>
+    </div>
+  </div>
 
   <div id="toast" hidden></div>
   <script src="/socket.io/socket.io.js"></script>

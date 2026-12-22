@@ -58,6 +58,7 @@ function renderTicket() {
       if (n) {
         el.textContent = n;
         el.onclick = () => {
+          if (!state?.called.includes(n)) return toast(`Số ${n} chưa được gọi`);
           marked.has(n) ? marked.delete(n) : marked.add(n);
           el.classList.toggle('marked');
           save();
@@ -79,8 +80,9 @@ function speak(n) {
 
 socket.on('state', s => {
   if (!me) return;
-  // Ván mới thì xóa đánh dấu
-  if (state && state.called.length && !s.called.length) { marked.clear(); save(); renderTicket(); }
+  // Bỏ đánh dấu các số không còn nằm trong số đã gọi (ví dụ ván mới)
+  const stale = [...marked].filter(n => !s.called.includes(n));
+  if (stale.length) { stale.forEach(n => marked.delete(n)); save(); renderTicket(); }
   state = s;
   const isHost = s.players.find(p => p.id === me.id)?.host;
   const last = s.called.at(-1);
@@ -95,13 +97,18 @@ socket.on('state', s => {
     : { waiting: isHost ? 'Mời đủ người rồi bấm Bắt đầu' : 'Chờ chủ phòng bắt đầu',
         playing: `Đang quay số (${s.called.length}/90)`,
         paused: 'Tạm dừng',
+        claiming: 'Có người KINH! Ai cũng đủ hàng thì bấm ngay',
+        tiebreak: 'Đang bốc số phân thắng bại',
         ended: 'Đã gọi hết số' }[s.status];
 
   $('hostBar').hidden = !isHost;
-  $('startBtn').textContent = { waiting: 'Bắt đầu', playing: 'Tạm dừng', paused: 'Tiếp tục', ended: 'Bắt đầu' }[s.status];
-  $('startBtn').disabled = s.status === 'ended';
+  $('startBtn').textContent = { waiting: 'Bắt đầu', playing: 'Tạm dừng', paused: 'Tiếp tục', claiming: 'Chờ', tiebreak: 'Chờ', ended: 'Bắt đầu' }[s.status];
+  $('startBtn').disabled = ['claiming', 'tiebreak', 'ended'].includes(s.status);
   $('speed').value = s.speed;
-  $('kinhBtn').disabled = s.status === 'waiting' || !!s.winner;
+  const inContest = s.contest?.players.some(p => p.id === me.id);
+  $('kinhBtn').disabled = s.status === 'waiting' || s.status === 'tiebreak' || !!s.winner || !!inContest;
+  updateDoi();
+  updateOverlay();
   $('ticketBtn').hidden = s.status !== 'waiting';
 
   const called = new Set(s.called);
@@ -114,7 +121,7 @@ socket.on('state', s => {
   $('count').textContent = s.players.length;
   $('players').replaceChildren(...s.players.map(p => {
     const li = document.createElement('li');
-    li.textContent = `${p.online ? '🟢' : '⚪'} ${p.name}${p.host ? ' 👑' : ''} — thắng ${p.wins} ván`;
+    li.textContent = `${p.online ? '🟢' : '⚪'} ${p.name}${p.host ? ' 👑' : ''}${p.waiting ? ' 🔥 đang đợi' : ''} — thắng ${p.wins} ván`;
     return li;
   }));
 });
@@ -125,6 +132,13 @@ $('resetBtn').onclick = () => {
 };
 $('speed').onchange = e => socket.emit('speed', Number(e.target.value));
 $('kinhBtn').onclick = () => socket.emit('kinh');
+$('doiBtn').onclick = () => {
+  shouted = new Set(waitingNow());
+  socket.emit('doi');
+  updateDoi();
+};
+$('drawBtn').onclick = () => socket.emit('draw');
+$('closeBtn').onclick = () => { dismissed = state.round; updateOverlay(); };
 $('ticketBtn').onclick = () => socket.emit('newTicket', t => { me.ticket = t; marked.clear(); save(); renderTicket(); });
 $('voiceBtn').onclick = () => {
   voice = !voice;
@@ -137,3 +151,73 @@ $('copyBtn').onclick = async () => {
   catch { prompt('Chép link này gửi bạn bè:', link); }
 };
 $('exitBtn').onclick = () => { socket.emit('exit'); store.set(null); location.href = '/'; };
+
+// ---- Báo đợi ----
+let shouted = new Set(), tauntTimer;
+function waitingNow() {
+  if (!state) return [];
+  const called = new Set(state.called);
+  return me.ticket.map((row, i) => (row.filter(n => n && called.has(n)).length === 4 ? i : -1)).filter(i => i >= 0);
+}
+function updateDoi() {
+  if (!state.called.length) shouted.clear();
+  const live = state.status === 'playing' || state.status === 'paused';
+  $('doiBtn').disabled = !live || !waitingNow().some(i => !shouted.has(i));
+}
+socket.on('taunt', text => {
+  $('tauntBox').textContent = text;
+  $('tauntBox').hidden = false;
+  clearTimeout(tauntTimer);
+  tauntTimer = setTimeout(() => ($('tauntBox').hidden = true), 4000);
+});
+
+// ---- Bảng chúc mừng và phân thắng bại ----
+let dismissed = 0, fireworksOn = false;
+function updateOverlay() {
+  const { winner, contest, status, round } = state;
+  const tie = status === 'tiebreak';
+  const show = tie || (!!winner && dismissed !== round);
+  $('overlay').hidden = !show;
+  fireworks(show && !!winner);
+  if (!show) return;
+  $('cardTitle').textContent = tie ? '⚔️ Kinh cùng lúc!' : '🏆 CHÚC MỪNG NGƯỜI THẮNG';
+  $('cardName').textContent = tie ? '' : winner.name;
+  $('cardInfo').textContent = tie ? `Ai bốc số lớn nhất sẽ thắng (quá 8 giây máy tự bốc)` : `Hàng thắng: ${winner.numbers.join(' - ')}`;
+  const rows = tie ? contest.players : winner.draws || [];
+  $('cardList').replaceChildren(...rows.map(p => {
+    const li = document.createElement('li');
+    li.textContent = `${p.name}: ${p.draw ?? '...'}`;
+    return li;
+  }));
+  $('drawBtn').hidden = !(tie && contest.players.some(p => p.id === me.id && p.draw === null));
+  $('closeBtn').hidden = tie;
+}
+
+function fireworks(on) {
+  if (on === fireworksOn) return;
+  fireworksOn = on;
+  const canvas = $('fireworks'), ctx = canvas.getContext('2d');
+  if (!on) return ctx.clearRect(0, 0, canvas.width, canvas.height);
+  let sparks = [], frame = 0;
+  (function tick() {
+    if (!fireworksOn) return ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (canvas.width !== innerWidth || canvas.height !== innerHeight) { canvas.width = innerWidth; canvas.height = innerHeight; }
+    if (frame++ % 30 === 0 && frame < 600) {
+      const x = canvas.width * (.15 + Math.random() * .7), y = canvas.height * (.1 + Math.random() * .45);
+      const color = `hsl(${Math.random() * 360} 100% 65%)`;
+      for (let i = 0; i < 60; i++) {
+        const a = Math.random() * Math.PI * 2, v = 1 + Math.random() * 4;
+        sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 60, color });
+      }
+    }
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    sparks = sparks.filter(p => p.life-- > 0);
+    for (const p of sparks) {
+      p.x += p.vx; p.y += p.vy; p.vy += .05;
+      ctx.globalAlpha = p.life / 60;
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, 3, 3);
+    }
+    requestAnimationFrame(tick);
+  })();
+}
