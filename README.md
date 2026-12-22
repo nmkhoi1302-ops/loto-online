@@ -1,4 +1,4 @@
-# Lô Tô Online
+# Lô Tô nhà cái Khôi đẹp trai
 
 ## Chạy trên máy (cần Node.js 18 trở lên)
     npm install
