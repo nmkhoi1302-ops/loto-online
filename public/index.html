@@ -36,6 +36,12 @@
     <div id="hostBar" hidden>
       <button id="startBtn">Bắt đầu</button>
       <button id="resetBtn">Ván mới</button>
+      <label>Cược
+        <select id="bet">
+          <option value="0">Không cược</option><option value="2000">2k</option><option value="5000">5k</option>
+          <option value="10000">10k</option><option value="20000">20k</option>
+        </select>
+      </label>
       <label>Tốc độ
         <select id="speed">
           <option value="3">3 giây</option><option value="5">5 giây</option>
@@ -44,12 +50,28 @@
       </label>
     </div>
 
+    <div id="betInfo"></div>
     <div id="ticket"></div>
     <div class="actions">
       <button id="doiBtn" disabled>ĐỢI 😏</button>
       <button id="kinhBtn">KINH!</button>
       <button id="ticketBtn">Đổi tờ khác</button>
     </div>
+
+    <section id="chat">
+      <div id="messages"></div>
+      <div id="quick"></div>
+      <form id="chatForm">
+        <input id="chatInput" maxlength="120" placeholder="Nhắn gì đó..." autocomplete="off">
+        <button>Gửi</button>
+      </form>
+    </section>
+
+    <details><summary>💰 Sổ tiền</summary>
+      <div id="ledger"></div>
+      <button id="copyLedgerBtn">Chép sổ</button>
+      <button id="clearLedgerBtn">Xóa sổ</button>
+    </details>
 
     <details><summary>Bảng số đã gọi</summary><div id="board"></div></details>
     <h2>Người chơi (<span id="count"></span>)</h2>

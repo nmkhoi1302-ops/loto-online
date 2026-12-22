@@ -47,3 +47,16 @@ button.cell.marked { background: #dc2626; color: #fff; }
 #cardList { list-style: none; padding: 0; }
 #cardList li { padding: 4px 0; font-size: 1.1rem; }
 .card button { margin: 4px; border: 1px solid #b45309; }
+
+#betInfo { margin-bottom: 8px; font-weight: 700; color: #fde047; }
+#chat { background: #991b1b; border-radius: 10px; padding: 8px; margin-bottom: 10px; }
+#messages { height: 120px; overflow-y: auto; overflow-wrap: anywhere; font-size: .95rem; }
+#messages b { color: #fde047; }
+#quick { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0; }
+#quick button { flex: none; font-size: .85rem; padding: 6px 10px; background: #fed7aa; }
+#chatForm { display: flex; gap: 6px; }
+#chatInput { flex: 1; min-width: 0; }
+#ledger { margin: 8px 0; }
+#ledger table { width: 100%; border-collapse: collapse; }
+#ledger td, #ledger th { text-align: left; padding: 4px; border-bottom: 1px solid #ffffff33; }
+#toast { z-index: 25; }

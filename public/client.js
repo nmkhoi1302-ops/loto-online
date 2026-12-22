@@ -34,6 +34,8 @@ function join(data) {
     save();
     $('lobby').hidden = true; $('game').hidden = false;
     renderTicket();
+    $('messages').replaceChildren();
+    res.chat.forEach(addMessage);
   });
 }
 const save = () => store.set({ code: me.code, token: me.token, ticket: String(me.ticket), marked: [...marked] });
@@ -102,11 +104,19 @@ socket.on('state', s => {
         ended: 'Đã gọi hết số' }[s.status];
 
   $('hostBar').hidden = !isHost;
+  $('bet').value = s.bet;
+  $('bet').disabled = s.status !== 'waiting';
+  $('betInfo').textContent = !s.bet ? '' : s.spectators.includes(me.id)
+    ? `Cược ${money(s.bet)} - bạn vào giữa ván, chờ ván sau`
+    : `💰 Cược ván này: ${money(s.bet)}/người`;
+  $('clearLedgerBtn').hidden = !isHost;
+  $('clearLedgerBtn').disabled = s.status !== 'waiting' || !s.ledger.length;
+  renderLedger(s);
   $('startBtn').textContent = { waiting: 'Bắt đầu', playing: 'Tạm dừng', paused: 'Tiếp tục', claiming: 'Chờ', tiebreak: 'Chờ', ended: 'Bắt đầu' }[s.status];
   $('startBtn').disabled = ['claiming', 'tiebreak', 'ended'].includes(s.status);
   $('speed').value = s.speed;
   const inContest = s.contest?.players.some(p => p.id === me.id);
-  $('kinhBtn').disabled = s.status === 'waiting' || s.status === 'tiebreak' || !!s.winner || !!inContest;
+  $('kinhBtn').disabled = s.spectators.includes(me.id) || s.status === 'waiting' || s.status === 'tiebreak' || !!s.winner || !!inContest;
   updateDoi();
   updateOverlay();
   $('ticketBtn').hidden = s.status !== 'waiting';
@@ -162,7 +172,7 @@ function waitingNow() {
 function updateDoi() {
   if (!state.called.length) shouted.clear();
   const live = state.status === 'playing' || state.status === 'paused';
-  $('doiBtn').disabled = !live || !waitingNow().some(i => !shouted.has(i));
+  $('doiBtn').disabled = !live || state.spectators.includes(me.id) || !waitingNow().some(i => !shouted.has(i));
 }
 socket.on('taunt', text => {
   $('tauntBox').textContent = text;
@@ -182,7 +192,7 @@ function updateOverlay() {
   if (!show) return;
   $('cardTitle').textContent = tie ? '⚔️ Kinh cùng lúc!' : '🏆 CHÚC MỪNG NGƯỜI THẮNG';
   $('cardName').textContent = tie ? '' : winner.name;
-  $('cardInfo').textContent = tie ? `Ai bốc số lớn nhất sẽ thắng (quá 8 giây máy tự bốc)` : `Hàng thắng: ${winner.numbers.join(' - ')}`;
+  $('cardInfo').textContent = tie ? `Ai bốc số lớn nhất sẽ thắng (quá 8 giây máy tự bốc)` : `Hàng thắng: ${winner.numbers.join(' - ')}${winner.prize ? ` · Ăn ${money(winner.prize)}` : ''}`;
   const rows = tie ? contest.players : winner.draws || [];
   $('cardList').replaceChildren(...rows.map(p => {
     const li = document.createElement('li');
@@ -221,3 +231,61 @@ function fireworks(on) {
     requestAnimationFrame(tick);
   })();
 }
+
+// ---- Chat nhanh ----
+const QUICK = ['Gà quá 🐔', 'Ván này của tao 😎', 'Chuẩn bị tiền đi 💸', 'Đen thôi, đỏ quên đi 😂',
+  'Quay lẹ lên! ⏩', 'Hên thôi chứ hay gì 🙄', 'Khóc đi 😭', 'Chúc mừng nha 👏'];
+function addMessage(m) {
+  const line = document.createElement('div'), who = document.createElement('b');
+  who.textContent = `${m.name}: `;
+  line.append(who, m.text);
+  $('messages').append(line);
+  while ($('messages').children.length > 30) $('messages').firstChild.remove();
+  $('messages').scrollTop = $('messages').scrollHeight;
+}
+socket.on('chat', m => {
+  addMessage(m);
+  if (m.id !== me?.id) toast(`💬 ${m.name}: ${m.text}`);
+});
+$('quick').append(...QUICK.map(text => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = text;
+  b.onclick = () => socket.emit('chat', text);
+  return b;
+}));
+let lastSent = 0;
+$('chatForm').onsubmit = e => {
+  e.preventDefault();
+  const text = $('chatInput').value.trim();
+  if (!text || Date.now() - lastSent < 1100) return; // giữ lại chữ nếu gửi quá nhanh
+  lastSent = Date.now();
+  socket.emit('chat', text);
+  $('chatInput').value = '';
+};
+
+// ---- Sổ tiền ----
+function money(v) { return `${v / 1000}k`; }
+const signed = v => (v > 0 ? '+' : '') + money(v);
+function renderLedger(s) {
+  if (!s.ledger.length) return $('ledger').replaceChildren('Chưa có ván cược nào.');
+  const table = document.createElement('table');
+  const addRow = (cells, tag) => {
+    const tr = table.insertRow();
+    tr.append(...cells.map(c => Object.assign(document.createElement(tag), { textContent: c })));
+  };
+  addRow(['Người chơi', 'Thắng/Chơi', 'Lời/Lỗ'], 'th');
+  s.ledger.forEach(r => addRow([r.name, `${r.wins}/${r.games}`, signed(r.balance)], 'td'));
+  const pay = s.transfers.map(t => Object.assign(document.createElement('p'), {
+    textContent: `${t.from} trả ${t.to}: ${money(t.amount)}`,
+  }));
+  $('ledger').replaceChildren(table, ...pay);
+}
+$('bet').onchange = e => socket.emit('bet', Number(e.target.value));
+$('clearLedgerBtn').onclick = () => { if (confirm('Xóa sổ tiền? Chỉ xóa khi đã trả xong.')) socket.emit('clearLedger'); };
+$('copyLedgerBtn').onclick = async () => {
+  const text = ['SỔ LÔ TÔ', ...state.ledger.map(r => `${r.name}: thắng ${r.wins}/${r.games}, ${signed(r.balance)}`),
+    ...state.transfers.map(t => `${t.from} trả ${t.to}: ${money(t.amount)}`)].join('\n');
+  try { await navigator.clipboard.writeText(text); toast('Đã chép sổ'); }
+  catch { prompt('Chép nội dung này:', text); }
+};
