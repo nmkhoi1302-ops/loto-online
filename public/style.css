@@ -1,0 +1,35 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; font-family: system-ui, sans-serif; background: #7f1d1d; color: #fff; }
+main { max-width: 520px; margin: 0 auto; padding: 12px; }
+#lobby { display: grid; gap: 12px; padding-top: 12vh; text-align: center; }
+h1 { color: #fde047; margin: 0; }
+h2 { font-size: 1rem; }
+input, button, select { font: inherit; border-radius: 8px; border: 0; padding: 10px 12px; }
+button { background: #fde047; color: #451a03; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .4; cursor: default; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+header button { padding: 6px 10px; font-size: .85rem; }
+.caller { display: flex; gap: 14px; align-items: center; margin: 12px 0; }
+#ball { width: 88px; height: 88px; flex: none; border-radius: 50%; background: #fff; color: #b91c1c;
+  display: grid; place-items: center; font-size: 2.6rem; font-weight: 800; border: 6px solid #fde047; }
+#recent { margin-top: 6px; opacity: .8; }
+#hostBar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+#ticket { background: #fff7ed; border-radius: 10px; padding: 6px; }
+.row { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 2px; margin-bottom: 2px; }
+.row:nth-child(3n) { margin-bottom: 8px; }
+.row:last-child { margin-bottom: 0; }
+.cell { min-width: 0; aspect-ratio: 1 / 1.2; padding: 0; border-radius: 4px; background: #fdba74; color: #1c1917;
+  font-size: clamp(.95rem, 4.5vw, 1.35rem); font-weight: 700; display: grid; place-items: center; }
+button.cell { background: #fff; border: 1px solid #fdba74; }
+button.cell.marked { background: #dc2626; color: #fff; }
+.actions { display: flex; gap: 8px; margin: 10px 0; }
+#kinhBtn { flex: 1; font-size: 1.5rem; }
+#board { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; margin-top: 8px; }
+#board span { text-align: center; padding: 4px 0; border-radius: 4px; background: #991b1b; opacity: .5; }
+#board span.on { background: #fde047; color: #451a03; opacity: 1; font-weight: 700; }
+#players { list-style: none; padding: 0; }
+#players li { padding: 6px 0; border-bottom: 1px solid #ffffff33; }
+#error { color: #fde047; }
+#toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #111;
+  padding: 10px 16px; border-radius: 8px; max-width: 90vw; }
