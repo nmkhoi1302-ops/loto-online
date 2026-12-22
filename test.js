@@ -16,7 +16,7 @@ const join = (s, data) => new Promise(r => s.emit('join', data, r));
     for (let c = 0; c < 9; c++) assert.strictEqual(t.filter(r => r[c]).length, 5);
     assert.strictEqual(winningRows(t, []).length, 0);
   }
-  const srv = spawn('node', ['server.js'], { env: { ...process.env, PORT }, stdio: 'ignore' });
+  const srv = spawn('node', ['server.js'], { env: { ...process.env, PORT, CLAIM_MS: 300 }, stdio: 'ignore' });
   const socks = [];
   try {
     await wait(700);
@@ -38,7 +38,7 @@ const join = (s, data) => new Promise(r => s.emit('join', data, r));
     // chờ đến khi có người đủ một hàng
     let w = -1;
     while (w < 0) { await wait(500); w = info.findIndex((p, i) => i > 1 && winningRows(p.ticket, state.called).length); }
-    socks[w].emit('kinh'); await wait(200);
+    socks[w].emit('kinh'); await wait(700);
     assert.strictEqual(state.winner.name, `P${w}`);
     assert.strictEqual(state.status, 'ended');
     socks[0].emit('reset'); await wait(200);

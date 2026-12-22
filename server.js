@@ -5,6 +5,8 @@ const express = require('express');
 const { Server } = require('socket.io');
 const { makeTicket, newBag, winningRows, waitingRows } = require('./game');
 
+const { BETS, settleRound, transfers } = require('./money');
+
 const MAX_PLAYERS = 15;
 const SPEEDS = [3, 5, 7, 10];             // giây giữa 2 số
 const FALSE_KINH_COOLDOWN = 10_000;       // chống bấm Kinh bừa
@@ -25,6 +27,9 @@ const server = http.createServer(app);
 const io = new Server(server);
 const rooms = new Map();                  // lưu trong RAM
 
+// Có cược thì chỉ người có mặt lúc bắt đầu ván mới được tính
+const canPlay = (room, p) => !room.bet || !room.roundPlayers || room.roundPlayers.some(x => x.id === p.id);
+
 const cleanName = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 16);
 
 function publicState(room) {
@@ -32,6 +37,10 @@ function publicState(room) {
     code: room.code,
     status: room.status,                  // waiting | playing | paused | claiming | tiebreak | ended
     round: room.round,
+    bet: room.bet,
+    ledger: [...room.ledger.values()].sort((a, b) => b.balance - a.balance),
+    transfers: transfers(room.ledger),
+    spectators: [...room.players.values()].filter(p => !canPlay(room, p)).map(p => p.id),
     contest: room.contest && {
       players: room.contest.players.map(p => ({ id: p.id, name: p.name, draw: room.contest.draws.get(p.id) ?? null })),
     },
@@ -62,14 +71,19 @@ function resetRound(room) {
   stopTimer(room);
   clearTimeout(room.phaseTimer);
   room.players.forEach(p => p.waitRows.clear());
-  Object.assign(room, { status: 'waiting', bag: newBag(), called: [], winner: null, contest: null, round: (room.round || 0) + 1 });
+  Object.assign(room, { status: 'waiting', bag: newBag(), called: [], winner: null, contest: null, roundPlayers: null, round: (room.round || 0) + 1 });
 }
 
 function declareWinner(room, player, draws) {
   clearTimeout(room.phaseTimer);
   player.wins++;
   const row = winningRows(player.ticket, room.called)[0];
-  room.winner = { name: player.name, numbers: player.ticket[row].filter(Boolean), draws };
+  let prize = 0;
+  if (room.bet && room.roundPlayers.length > 1) {
+    settleRound(room.ledger, room.roundPlayers, player.name.toLowerCase(), room.bet);
+    prize = room.bet * (room.roundPlayers.length - 1);
+  }
+  room.winner = { prize, name: player.name, numbers: player.ticket[row].filter(Boolean), draws };
   room.status = 'ended';
   room.contest = null;
   broadcast(room);
@@ -101,7 +115,7 @@ function drawLot(room, player) {
 function createRoom() {
   let code;
   do { code = String(crypto.randomInt(1000, 10000)); } while (rooms.has(code));
-  const room = { code, players: new Map(), hostId: null, speed: 5, timer: null, cleanup: null };
+  const room = { code, players: new Map(), bet: 0, ledger: new Map(), chat: [], hostId: null, speed: 5, timer: null, cleanup: null };
   resetRound(room);
   rooms.set(code, room);
   return room;
@@ -160,7 +174,7 @@ io.on('connection', socket => {
     p.socketId = socket.id;
     socket.join(room.code);
     ensureHost(room);
-    reply({ code: room.code, token: p.token, id: p.id, ticket: p.ticket });
+    reply({ code: room.code, token: p.token, id: p.id, ticket: p.ticket, chat: room.chat });
     broadcast(room);
   });
 
@@ -176,6 +190,9 @@ io.on('connection', socket => {
 
   socket.on('start', hostOnly(() => {
     if (room.status !== 'waiting' && room.status !== 'paused') return;
+    // Chốt danh sách người tham gia ngay khi mở ván
+    room.roundPlayers ||= [...room.players.values()].filter(p => p.socketId)
+      .map(p => ({ id: p.id, key: p.name.toLowerCase(), name: p.name }));
     room.status = 'playing';
     startTimer(room);
     broadcast(room);
@@ -198,6 +215,7 @@ io.on('connection', socket => {
   socket.on('kinh', () => {
     if (!room || !['playing', 'paused', 'ended', 'claiming'].includes(room.status) || room.winner) return;
     if (room.contest?.players.includes(player)) return;
+    if (!canPlay(room, player)) return socket.emit('notice', 'Bạn vào giữa ván cược, chờ ván sau nhé.');
     if (Date.now() < player.blockedUntil) return socket.emit('notice', 'Chờ vài giây rồi hãy Kinh tiếp.');
     if (!winningRows(player.ticket, room.called).length) {
       player.blockedUntil = Date.now() + FALSE_KINH_COOLDOWN;
@@ -213,12 +231,12 @@ io.on('connection', socket => {
     room.contest.players.push(player);
     // Không còn ai khác đủ hàng thì khỏi chờ
     const pending = [...room.players.values()]
-      .some(p => !room.contest.players.includes(p) && winningRows(p.ticket, room.called).length);
+      .some(p => !room.contest.players.includes(p) && canPlay(room, p) && winningRows(p.ticket, room.called).length);
     if (pending) broadcast(room); else closeClaims(room);
   });
 
   socket.on('doi', () => {
-    if (!room || !['playing', 'paused'].includes(room.status)) return;
+    if (!room || !['playing', 'paused'].includes(room.status) || !canPlay(room, player)) return;
     const fresh = waitingRows(player.ticket, room.called).filter(i => !player.waitRows.has(i));
     if (!fresh.length) return;
     fresh.forEach(i => player.waitRows.add(i));
@@ -227,6 +245,30 @@ io.on('connection', socket => {
   });
 
   socket.on('draw', () => { if (room) drawLot(room, player); });
+
+  // Cược chỉ đổi được trước khi bắt đầu ván
+  socket.on('bet', hostOnly(v => {
+    if (room.status !== 'waiting' || !BETS.includes(v)) return;
+    room.bet = v;
+    notice(room, v ? `Mức cược ván này: ${v / 1000}k` : 'Ván này không cược');
+    broadcast(room);
+  }));
+  socket.on('clearLedger', hostOnly(() => {
+    if (room.status !== 'waiting') return;
+    room.ledger.clear();
+    broadcast(room);
+  }));
+
+  let lastChat = 0;
+  socket.on('chat', text => {
+    if (!room || typeof text !== 'string' || Date.now() - lastChat < 1000) return;
+    const msg = text.replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!msg) return;
+    lastChat = Date.now();
+    const item = { id: player.id, name: player.name, text: msg };
+    room.chat = [...room.chat, item].slice(-30);
+    io.to(room.code).emit('chat', item);
+  });
 
   socket.on('exit', () => leave(true));
   socket.on('disconnect', () => leave(false));
