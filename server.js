@@ -8,7 +8,7 @@ const { makeTicket, newBag, winningRows, waitingRows } = require('./game');
 const { BETS, settleRound, transfers } = require('./money');
 
 const MAX_PLAYERS = 15;
-const SPEEDS = [3, 5, 7, 10];             // giây giữa 2 số
+const SPEEDS = [3, 5, 7, 10, 15, 20];             // giây giữa 2 số
 const FALSE_KINH_COOLDOWN = 10_000;       // chống bấm Kinh bừa
 const EMPTY_ROOM_TTL = 30 * 60_000;
 const CLAIM_MS = Number(process.env.CLAIM_MS) || 5000;       // chờ người kinh cùng lúc
