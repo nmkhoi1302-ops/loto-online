@@ -1,4 +1,4 @@
-// Test sổ tiền, cược và chat
+// Test sổ tiền, cược và nút chọc ghẹo
 const { spawn } = require('child_process');
 const assert = require('assert');
 const { io } = require('socket.io-client');
@@ -21,19 +21,19 @@ const join = (s, d) => new Promise(r => s.emit('join', d, r));
     let st; const chats = [], info = [];
     const add = async name => {
       const s = io(URL); socks.push(s);
-      if (socks.length === 1) { s.on('state', x => (st = x)); s.on('chat', x => chats.push(x)); }
+      if (socks.length === 1) { s.on('state', x => (st = x)); s.on('taunt', x => chats.push(x)); }
       const r = await join(s, { name, code: info[0]?.code }); info.push(r); return r;
     };
     for (let i = 0; i < 3; i++) await add(`P${i}`);
     socks[1].emit('bet', 5000); await wait(150); assert.strictEqual(st.bet, 0, 'chỉ chủ phòng đặt cược');
     socks[0].emit('bet', 7000); socks[0].emit('bet', 5000); await wait(150); assert.strictEqual(st.bet, 5000);
-    socks[1].emit('chat', 'hello'); socks[1].emit('chat', 'spam'); await wait(200);
-    assert.strictEqual(chats.length, 1);
+    socks[1].emit('quick', 0); socks[1].emit('quick', 1); socks[2].emit('quick', 'gõ bậy'); await wait(200);
+    assert.deepStrictEqual(chats, ['P1: Gà quá đi 🐔']);
     socks[0].emit('speed', 3); socks[0].emit('start'); await wait(150);
     socks[0].emit('bet', 20000); await wait(150); assert.strictEqual(st.bet, 5000, 'không đổi cược giữa ván');
     const late = await add('Tre'); await wait(150);
     assert.deepStrictEqual(st.spectators, [late.id]);
-    assert.strictEqual(late.chat.length, 1);
+    assert.strictEqual(late.quick.length, 8);
     let w = -1;
     while (w < 0) { await wait(500); w = info.slice(0, 3).findIndex(p => winningRows(p.ticket, st.called).length); }
     socks[w].emit('kinh'); await wait(1500);
@@ -45,6 +45,6 @@ const join = (s, d) => new Promise(r => s.emit('join', d, r));
     socks[0].emit('reset'); await wait(150); assert.strictEqual(st.spectators.length, 0);
     assert.strictEqual(st.ledger.length, 3, 'sổ giữ qua ván mới');
     socks[0].emit('clearLedger'); await wait(150); assert.strictEqual(st.ledger.length, 0);
-    console.log('OK cược, sổ tiền, chat');
+    console.log('OK cược, sổ tiền, chọc ghẹo');
   } finally { socks.forEach(s => s.close()); srv.kill(); }
 })().catch(e => { console.error(e); process.exit(1); });

@@ -30,6 +30,10 @@ const rooms = new Map();                  // lưu trong RAM
 // Có cược thì chỉ người có mặt lúc bắt đầu ván mới được tính
 const canPlay = (room, p) => !room.bet || !room.roundPlayers || room.roundPlayers.some(x => x.id === p.id);
 
+// Câu chọc ghẹo bấm sẵn (không cho gõ tự do)
+const QUICK = ['Gà quá đi 🐔', 'Ván này của tao 😎', 'Chuẩn bị tiền đi 💸', 'Đen thôi, đỏ quên đi 😂',
+  'Quay lẹ lên coi! ⏩', 'Hên thôi chứ hay gì 🙄', 'Khóc đi cưng 😭', 'Chúc mừng nha 👏'];
+
 const cleanName = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 16);
 
 function publicState(room) {
@@ -115,7 +119,7 @@ function drawLot(room, player) {
 function createRoom() {
   let code;
   do { code = String(crypto.randomInt(1000, 10000)); } while (rooms.has(code));
-  const room = { code, players: new Map(), bet: 0, ledger: new Map(), chat: [], hostId: null, speed: 5, timer: null, cleanup: null };
+  const room = { code, players: new Map(), bet: 0, ledger: new Map(), hostId: null, speed: 5, timer: null, cleanup: null };
   resetRound(room);
   rooms.set(code, room);
   return room;
@@ -174,7 +178,7 @@ io.on('connection', socket => {
     p.socketId = socket.id;
     socket.join(room.code);
     ensureHost(room);
-    reply({ code: room.code, token: p.token, id: p.id, ticket: p.ticket, chat: room.chat });
+    reply({ code: room.code, token: p.token, id: p.id, ticket: p.ticket, quick: QUICK });
     broadcast(room);
   });
 
@@ -259,15 +263,11 @@ io.on('connection', socket => {
     broadcast(room);
   }));
 
-  let lastChat = 0;
-  socket.on('chat', text => {
-    if (!room || typeof text !== 'string' || Date.now() - lastChat < 1000) return;
-    const msg = text.replace(/\s+/g, ' ').trim().slice(0, 120);
-    if (!msg) return;
-    lastChat = Date.now();
-    const item = { id: player.id, name: player.name, text: msg };
-    room.chat = [...room.chat, item].slice(-30);
-    io.to(room.code).emit('chat', item);
+  let lastQuick = 0;
+  socket.on('quick', i => {
+    if (!room || !QUICK[i] || Date.now() - lastQuick < 3000) return;
+    lastQuick = Date.now();
+    io.to(room.code).emit('taunt', `${player.name}: ${QUICK[i]}`);
   });
 
   socket.on('exit', () => leave(true));
