@@ -52,7 +52,7 @@ function publicState(room) {
     called: room.called,
     winner: room.winner,
     players: [...room.players.values()].map(p => ({
-      id: p.id, name: p.name, online: !!p.socketId, host: p.id === room.hostId, wins: p.wins, waiting: p.waitRows.size > 0,
+      id: p.id, name: p.name, avatar: p.avatar, online: !!p.socketId, host: p.id === room.hostId, wins: p.wins, waiting: p.waitRows.size > 0,
     })),
   };
 }
@@ -156,7 +156,7 @@ io.on('connection', socket => {
   // Vào phòng mới, vào phòng có sẵn, hoặc kết nối lại bằng token
   socket.on('join', (data, reply) => {
     if (typeof reply !== 'function') return;
-    const { code, name, token } = data || {};
+    const { code, name, token, avatar } = data || {};
     leave(false);
     let target = code ? rooms.get(String(code)) : null;
     if (code && !target) return reply({ error: 'Không tìm thấy phòng này.' });
@@ -169,7 +169,7 @@ io.on('connection', socket => {
       if (target && [...target.players.values()].some(x => x.name.toLowerCase() === nick.toLowerCase()))
         return reply({ error: 'Tên này có người dùng rồi.' });
       target = target || createRoom();
-      p = { id: crypto.randomUUID(), token: crypto.randomUUID(), name: nick, ticket: makeTicket(), wins: 0, blockedUntil: 0, waitRows: new Set() };
+      p = { id: crypto.randomUUID(), token: crypto.randomUUID(), name: nick, avatar: Number.isInteger(avatar) && avatar >= 0 && avatar < 20 ? avatar : 0, ticket: makeTicket(), wins: 0, blockedUntil: 0, waitRows: new Set() };
       target.players.set(p.id, p);
     }
     if (p.socketId && p.socketId !== socket.id) io.sockets.sockets.get(p.socketId)?.disconnect(true);
@@ -223,6 +223,7 @@ io.on('connection', socket => {
     if (Date.now() < player.blockedUntil) return socket.emit('notice', 'Chờ vài giây rồi hãy Kinh tiếp.');
     if (!winningRows(player.ticket, room.called).length) {
       player.blockedUntil = Date.now() + FALSE_KINH_COOLDOWN;
+      io.to(room.code).emit('fx', 'kinhTrat');
       return notice(room, `${player.name} kinh trật! 😜`);
     }
     if (!room.contest) {
@@ -244,6 +245,7 @@ io.on('connection', socket => {
     const fresh = waitingRows(player.ticket, room.called).filter(i => !player.waitRows.has(i));
     if (!fresh.length) return;
     fresh.forEach(i => player.waitRows.add(i));
+    io.to(room.code).emit('fx', 'doi');
     io.to(room.code).emit('taunt', `${player.name} ${TAUNTS[crypto.randomInt(TAUNTS.length)]}`);
     broadcast(room);
   });
@@ -268,6 +270,16 @@ io.on('connection', socket => {
     if (!room || !QUICK[i] || Date.now() - lastQuick < 3000) return;
     lastQuick = Date.now();
     io.to(room.code).emit('taunt', `${player.name}: ${QUICK[i]}`);
+  });
+
+  let lastThrow = 0;
+  socket.on('nem', data => {
+    const { to, item } = data || {};
+    const target = room?.players.get(to);
+    if (!target || target === player || ![0, 1, 2, 3].includes(item) || Date.now() - lastThrow < 3000) return;
+    lastThrow = Date.now();
+    const brief = p => ({ id: p.id, name: p.name });
+    io.to(room.code).emit('nem', { from: brief(player), to: brief(target), item });
   });
 
   socket.on('exit', () => leave(true));
