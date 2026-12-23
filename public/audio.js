@@ -26,7 +26,7 @@ function playStep(ctx, out, i, at) {
 }
 
 const Music = {
-  on: false, ctx: null, out: null, timer: null, file: null, useSynth: false, level: 0.35,
+  on: false, ctx: null, out: null, timer: null, file: null, useSynth: false, level: 0.35, src: 'nhac.mp3', step: STEP,
   // Phải gọi ngay trong lúc người dùng bấm, nếu không trình duyệt sẽ chặn
   start() {
     this.on = true;
@@ -39,17 +39,26 @@ const Music = {
     this.ctx.resume();
     if (this.useSynth) return this.synth();
     if (!this.file) {
-      this.file = Object.assign(new Audio('nhac.mp3'), { loop: true, volume: this.level });
+      this.file = Object.assign(new Audio(this.src), { loop: true, volume: this.level });
       this.file.onerror = () => { this.useSynth = true; if (this.on) this.synth(); };
     }
     this.file.play().catch(() => {});
+  },
+  // Đổi giữa nhạc chờ và nhạc trong phòng
+  track(src, step) {
+    if (this.src === src) return;
+    const playing = this.on;
+    this.file?.pause();
+    clearInterval(this.timer);
+    Object.assign(this, { src, step, file: null, useSynth: false });
+    if (playing) this.start();
   },
   synth() {
     clearInterval(this.timer);
     let i = 0, next = this.ctx.currentTime + 0.1;
     this.timer = setInterval(() => {
       if (next < this.ctx.currentTime) next = this.ctx.currentTime;
-      while (next < this.ctx.currentTime + 0.5) { playStep(this.ctx, this.out, i++, next); next += STEP; }
+      while (next < this.ctx.currentTime + 0.5) { playStep(this.ctx, this.out, i++, next); next += this.step; }
     }, 100);
   },
   stop() {

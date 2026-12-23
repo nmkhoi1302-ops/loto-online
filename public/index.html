@@ -7,8 +7,13 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <button id="splash" type="button"><span>🎪 Chạm để mở gánh 🎪</span></button>
   <main id="lobby">
-    <h1>Gánh Lô Tô của Mkhoi</h1>
+    <div class="lights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <h1 id="sign">Gánh Lô Tô của Mkhoi</h1>
+    <button id="mascot" type="button" aria-label="Linh vật"></button>
+    <p id="bubble"></p>
+    <div id="avatars"></div>
     <input id="name" maxlength="16" placeholder="Tên của bạn">
     <input id="code" maxlength="4" inputmode="numeric" placeholder="Mã phòng (bỏ trống để tạo mới)">
     <button id="joinBtn">Vào chơi</button>
@@ -73,10 +78,12 @@
   </main>
 
   <div id="tauntBox"></div>
+  <div id="fx"></div>
 
   <div id="overlay" hidden>
     <canvas id="fireworks"></canvas>
     <div class="card">
+      <div id="cardPic"></div>
       <div id="cardTitle"></div>
       <div id="cardName"></div>
       <div id="cardInfo"></div>
@@ -88,7 +95,9 @@
 
   <div id="toast" hidden></div>
   <script src="/socket.io/socket.io.js"></script>
+  <script src="tuy-chinh.js"></script>
   <script src="audio.js"></script>
   <script src="client.js"></script>
+  <script src="vui.js"></script>
 </body>
 </html>

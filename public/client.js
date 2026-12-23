@@ -26,6 +26,7 @@ function join(data) {
       return;
     }
     me = res;
+    setTrack();
     const saved = store.get();
     // Chỉ giữ đánh dấu nếu vẫn là tờ cũ
     const sameTicket = saved?.ticket === String(res.ticket);
@@ -46,7 +47,7 @@ socket.on('connect', () => {
 });
 socket.on('notice', toast);
 
-$('joinBtn').onclick = () => join({ name: $('name').value, code: $('code').value.trim() });
+$('joinBtn').onclick = () => join({ name: $('name').value, code: $('code').value.trim(), avatar });
 for (const id of ['name', 'code']) $(id).onkeydown = e => { if (e.key === 'Enter') $('joinBtn').click(); };
 
 function renderTicket() {
@@ -96,11 +97,17 @@ function soundButtons() {
 function unlockSound() {
   if (unlocked) return;
   unlocked = true;
+  setTrack();
   if (musicWanted) Music.start();
   clip.muted = true;
   clip.src = 'so1.mp3';
   clip.play().then(() => { if (clip.muted) clip.pause(); }).catch(() => (unlocked = false));
 }
+// Nhạc chờ ở màn hình ngoài, nhạc nền khi đã vào phòng
+function setTrack() {
+  me ? Music.track(TUY_CHINH.nhacNen, STEP) : Music.track(TUY_CHINH.nhacCho, 0.26);
+}
+setTrack();
 soundButtons();
 document.addEventListener('click', e => {
   if (!['voiceBtn', 'musicBtn'].includes(e.target.id)) unlockSound();
@@ -159,7 +166,15 @@ socket.on('state', s => {
   $('count').textContent = s.players.length;
   $('players').replaceChildren(...s.players.map(p => {
     const li = document.createElement('li');
-    li.textContent = `${p.online ? '🟢' : '⚪'} ${p.name}${p.host ? ' 👑' : ''}${p.waiting ? ' 🔥 đang đợi' : ''} — thắng ${p.wins} ván`;
+    const who = Object.assign(document.createElement('span'), { className: 'who',
+      textContent: `${p.name}${p.host ? ' 👑' : ''}${p.waiting ? ' 🔥 đang đợi' : ''} — thắng ${p.wins} ván` });
+    li.append(p.online ? '🟢' : '⚪', picture(avatarOf(p.avatar), 'mini'), who);
+    if (p.id !== me.id) li.append(...THROWS.map((icon, item) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: icon,
+        onclick: () => socket.emit('nem', { to: p.id, item }) });
+      b.setAttribute('aria-label', `Ném ${THROW_NAMES[item]} vào ${p.name}`);
+      return b;
+    }));
     return li;
   }));
 });
@@ -221,7 +236,7 @@ socket.on('taunt', text => {
 });
 
 // ---- Bảng chúc mừng và phân thắng bại ----
-let dismissed = 0, fireworksOn = false;
+let dismissed = 0, fireworksOn = false, celebrated = 0;
 function updateOverlay() {
   const { winner, contest, status, round } = state;
   const tie = status === 'tiebreak';
@@ -229,6 +244,8 @@ function updateOverlay() {
   $('overlay').hidden = !show;
   fireworks(show && !!winner);
   if (!show) return;
+  $('cardPic').replaceChildren(...(tie ? [] : [picture(TUY_CHINH.meme.thang.hinh, 'card-pic')]));
+  if (!tie && celebrated !== round) { celebrated = round; sfx('thang'); }
   $('cardTitle').textContent = tie ? '⚔️ Kinh cùng lúc!' : '🏆 CHÚC MỪNG NGƯỜI THẮNG';
   $('cardName').textContent = tie ? '' : winner.name;
   $('cardInfo').textContent = tie ? `Ai bốc số lớn nhất sẽ thắng (quá 8 giây máy tự bốc)` : `Hàng thắng: ${winner.numbers.join(' - ')}${winner.prize ? ` · Ăn ${money(winner.prize)}` : ''}`;
