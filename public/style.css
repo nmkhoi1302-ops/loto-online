@@ -58,4 +58,3 @@ button.cell.marked { background: #dc2626; color: #fff; }
 #toast { z-index: 25; }
 #quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
 #quick button { font-size: .85rem; padding: 8px 6px; background: #fed7aa; }
-#lyric { margin-top: 4px; font-style: italic; color: #fde047; font-size: .9rem; }

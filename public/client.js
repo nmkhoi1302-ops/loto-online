@@ -1,6 +1,6 @@
 const socket = io();
 const $ = id => document.getElementById(id);
-let me = null, state = null, marked = new Set(), voice = 0, lastSpoken = null, toastTimer;
+let me = null, state = null, marked = new Set(), lastSpoken = null, toastTimer;
 
 // sessionStorage: mỗi tab là một người chơi, tải lại trang vẫn giữ chỗ
 const store = {
@@ -71,20 +71,40 @@ function renderTicket() {
   }));
 }
 
-const VOICE_LABELS = ['Tắt', 'Ngắn', 'Hò vè'];
-function speak(n) {
-  if (!voice || !window.speechSynthesis) return;
-  speechSynthesis.cancel();
-  // Quay nhanh dưới 7 giây thì không đủ giờ hát câu dài
-  const long = voice === 2 && state.speed >= 7;
-  const u = new SpeechSynthesisUtterance(callText(n, long));
-  u.lang = 'vi-VN';
-  u.voice = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-').startsWith('vi')) || null;
-  if (voice === 2) { u.pitch = 1.6; u.rate = 1.05; } // giọng lả lướt, chua ngọt
-  u.onstart = () => Music.duck(true);
-  u.onend = u.onerror = () => Music.duck(false);
-  speechSynthesis.speak(u);
+// ---- Giọng đọc và nhạc nền: mặc định bật, nhớ lựa chọn tắt của từng máy ----
+const pref = {
+  get(k) { try { return localStorage.getItem(k) !== 'off'; } catch { return true; } },
+  set(k, on) { try { localStorage.setItem(k, on ? 'on' : 'off'); } catch {} },
+};
+let voice = pref.get('voice'), musicWanted = pref.get('music'), unlocked = false;
+
+const clip = new Audio();
+clip.onplay = () => Music.duck(true);
+clip.onpause = clip.onended = () => Music.duck(false);
+function callNumber(n) {
+  clip.muted = false;
+  clip.src = `so${n}.mp3`;
+  clip.play().catch(() => {});
 }
+function stopCall() { clip.pause(); }
+
+function soundButtons() {
+  $('voiceBtn').textContent = `🔊 Đọc số: ${voice ? 'Bật' : 'Tắt'}`;
+  $('musicBtn').textContent = `🎵 Nhạc: ${musicWanted ? 'Bật' : 'Tắt'}`;
+}
+// Trình duyệt chỉ cho phát tiếng sau khi người chơi chạm vào trang
+function unlockSound() {
+  if (unlocked) return;
+  unlocked = true;
+  if (musicWanted) Music.start();
+  clip.muted = true;
+  clip.src = 'so1.mp3';
+  clip.play().then(() => { if (clip.muted) clip.pause(); }).catch(() => (unlocked = false));
+}
+soundButtons();
+document.addEventListener('click', e => {
+  if (!['voiceBtn', 'musicBtn'].includes(e.target.id)) unlockSound();
+}, true);
 
 socket.on('state', s => {
   if (!me) return;
@@ -98,8 +118,8 @@ socket.on('state', s => {
   $('roomCode').textContent = s.code;
   $('ball').textContent = last ?? '–';
   state = s;
-  if (last && last !== lastSpoken && s.status !== 'waiting') speak(last);
-  $('lyric').textContent = voice === 2 && last ? callText(last, true) : '';
+  if (!s.called.length) stopCall();
+  if (voice && last && last !== lastSpoken && s.status !== 'waiting') callNumber(last);
   lastSpoken = last ?? null;
   $('recent').textContent = s.called.slice(-6, -1).reverse().join(' · ');
   $('status').textContent = s.winner
@@ -159,22 +179,19 @@ $('drawBtn').onclick = () => socket.emit('draw');
 $('closeBtn').onclick = () => { dismissed = state.round; updateOverlay(); };
 $('ticketBtn').onclick = () => socket.emit('newTicket', t => { me.ticket = t; marked.clear(); save(); renderTicket(); });
 $('voiceBtn').onclick = () => {
-  voice = (voice + 1) % 3;
-  $('voiceBtn').textContent = `🎤 Hô số: ${VOICE_LABELS[voice]}`;
-  window.speechSynthesis?.cancel();
-  Music.duck(false);
-  if (!voice) return ($('lyric').textContent = '');
-  const voices = window.speechSynthesis?.getVoices() || [];
-  if (!window.speechSynthesis || (voices.length && !voices.some(v => v.lang.startsWith('vi'))))
-    toast('Máy này chưa có giọng đọc tiếng Việt');
-  else if (voice === 2 && state?.speed < 7) toast('Muốn nghe đủ câu vè thì chủ phòng chỉnh tốc độ 7 hoặc 10 giây');
+  voice = !voice;
+  pref.set('voice', voice);
+  soundButtons();
+  if (!voice) return stopCall();
   const last = state?.called.at(-1);
-  if (last) speak(last);
-  $('lyric').textContent = voice === 2 && last ? callText(last, true) : '';
+  if (last) callNumber(last);
 };
 $('musicBtn').onclick = () => {
-  Music.on ? Music.stop() : Music.start();
-  $('musicBtn').textContent = `🎵 Nhạc: ${Music.on ? 'Bật' : 'Tắt'}`;
+  // Đang chờ chạm lần đầu thì bấm nút này là phát luôn
+  musicWanted = !Music.on;
+  musicWanted ? Music.start() : Music.stop();
+  pref.set('music', musicWanted);
+  soundButtons();
 };
 $('copyBtn').onclick = async () => {
   const link = `${location.origin}/?phong=${me.code}`;
