@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Gánh lô tô của Khôi</title>
+  <title>Gánh Lô Tô của Mkhoi</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main id="lobby">
-    <h1>Gánh lô tô của Khôi</h1>
+    <h1>Gánh Lô Tô của Mkhoi</h1>
     <input id="name" maxlength="16" placeholder="Tên của bạn">
     <input id="code" maxlength="4" inputmode="numeric" placeholder="Mã phòng (bỏ trống để tạo mới)">
     <button id="joinBtn">Vào chơi</button>
@@ -20,7 +20,8 @@
       <span>Phòng <b id="roomCode"></b></span>
       <span>
         <button id="copyBtn">Mời bạn</button>
-        <button id="voiceBtn">🔊 Đọc số: Tắt</button>
+        <button id="voiceBtn">🎤 Hô số: Tắt</button>
+        <button id="musicBtn">🎵 Nhạc: Tắt</button>
         <button id="exitBtn">Thoát</button>
       </span>
     </header>
@@ -30,6 +31,7 @@
       <div>
         <div id="status"></div>
         <div id="recent"></div>
+        <div id="lyric"></div>
       </div>
     </section>
 
@@ -58,14 +60,7 @@
       <button id="ticketBtn">Đổi tờ khác</button>
     </div>
 
-    <section id="chat">
-      <div id="messages"></div>
-      <div id="quick"></div>
-      <form id="chatForm">
-        <input id="chatInput" maxlength="120" placeholder="Nhắn gì đó..." autocomplete="off">
-        <button>Gửi</button>
-      </form>
-    </section>
+    <div id="quick"></div>
 
     <details><summary>💰 Sổ tiền</summary>
       <div id="ledger"></div>
@@ -78,7 +73,7 @@
     <ul id="players"></ul>
   </main>
 
-  <div id="tauntBox" hidden></div>
+  <div id="tauntBox"></div>
 
   <div id="overlay" hidden>
     <canvas id="fireworks"></canvas>
@@ -94,6 +89,7 @@
 
   <div id="toast" hidden></div>
   <script src="/socket.io/socket.io.js"></script>
+  <script src="audio.js"></script>
   <script src="client.js"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 const socket = io();
 const $ = id => document.getElementById(id);
-let me = null, state = null, marked = new Set(), voice = false, lastSpoken = null, toastTimer;
+let me = null, state = null, marked = new Set(), voice = 0, lastSpoken = null, toastTimer;
 
 // sessionStorage: mỗi tab là một người chơi, tải lại trang vẫn giữ chỗ
 const store = {
@@ -34,8 +34,7 @@ function join(data) {
     save();
     $('lobby').hidden = true; $('game').hidden = false;
     renderTicket();
-    $('messages').replaceChildren();
-    res.chat.forEach(addMessage);
+    renderQuick(res.quick);
   });
 }
 const save = () => store.set({ code: me.code, token: me.token, ticket: String(me.ticket), marked: [...marked] });
@@ -72,11 +71,18 @@ function renderTicket() {
   }));
 }
 
+const VOICE_LABELS = ['Tắt', 'Ngắn', 'Hò vè'];
 function speak(n) {
   if (!voice || !window.speechSynthesis) return;
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(`Số ${n}`);
+  // Quay nhanh dưới 7 giây thì không đủ giờ hát câu dài
+  const long = voice === 2 && state.speed >= 7;
+  const u = new SpeechSynthesisUtterance(callText(n, long));
   u.lang = 'vi-VN';
+  u.voice = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-').startsWith('vi')) || null;
+  if (voice === 2) { u.pitch = 1.6; u.rate = 1.05; } // giọng lả lướt, chua ngọt
+  u.onstart = () => Music.duck(true);
+  u.onend = u.onerror = () => Music.duck(false);
   speechSynthesis.speak(u);
 }
 
@@ -91,7 +97,9 @@ socket.on('state', s => {
 
   $('roomCode').textContent = s.code;
   $('ball').textContent = last ?? '–';
+  state = s;
   if (last && last !== lastSpoken && s.status !== 'waiting') speak(last);
+  $('lyric').textContent = voice === 2 && last ? callText(last, true) : '';
   lastSpoken = last ?? null;
   $('recent').textContent = s.called.slice(-6, -1).reverse().join(' · ');
   $('status').textContent = s.winner
@@ -151,9 +159,22 @@ $('drawBtn').onclick = () => socket.emit('draw');
 $('closeBtn').onclick = () => { dismissed = state.round; updateOverlay(); };
 $('ticketBtn').onclick = () => socket.emit('newTicket', t => { me.ticket = t; marked.clear(); save(); renderTicket(); });
 $('voiceBtn').onclick = () => {
-  voice = !voice;
-  $('voiceBtn').textContent = `🔊 Đọc số: ${voice ? 'Bật' : 'Tắt'}`;
-  if (voice && state?.called.length) speak(state.called.at(-1));
+  voice = (voice + 1) % 3;
+  $('voiceBtn').textContent = `🎤 Hô số: ${VOICE_LABELS[voice]}`;
+  window.speechSynthesis?.cancel();
+  Music.duck(false);
+  if (!voice) return ($('lyric').textContent = '');
+  const voices = window.speechSynthesis?.getVoices() || [];
+  if (!window.speechSynthesis || (voices.length && !voices.some(v => v.lang.startsWith('vi'))))
+    toast('Máy này chưa có giọng đọc tiếng Việt');
+  else if (voice === 2 && state?.speed < 7) toast('Muốn nghe đủ câu vè thì chủ phòng chỉnh tốc độ 7 hoặc 10 giây');
+  const last = state?.called.at(-1);
+  if (last) speak(last);
+  $('lyric').textContent = voice === 2 && last ? callText(last, true) : '';
+};
+$('musicBtn').onclick = () => {
+  Music.on ? Music.stop() : Music.start();
+  $('musicBtn').textContent = `🎵 Nhạc: ${Music.on ? 'Bật' : 'Tắt'}`;
 };
 $('copyBtn').onclick = async () => {
   const link = `${location.origin}/?phong=${me.code}`;
@@ -163,7 +184,7 @@ $('copyBtn').onclick = async () => {
 $('exitBtn').onclick = () => { socket.emit('exit'); store.set(null); location.href = '/'; };
 
 // ---- Báo đợi ----
-let shouted = new Set(), tauntTimer;
+let shouted = new Set();
 function waitingNow() {
   if (!state) return [];
   const called = new Set(state.called);
@@ -174,11 +195,12 @@ function updateDoi() {
   const live = state.status === 'playing' || state.status === 'paused';
   $('doiBtn').disabled = !live || state.spectators.includes(me.id) || !waitingNow().some(i => !shouted.has(i));
 }
+// Thông báo nổi trên đầu màn hình, giữ tối đa 3 cái
 socket.on('taunt', text => {
-  $('tauntBox').textContent = text;
-  $('tauntBox').hidden = false;
-  clearTimeout(tauntTimer);
-  tauntTimer = setTimeout(() => ($('tauntBox').hidden = true), 4000);
+  const item = Object.assign(document.createElement('div'), { textContent: text });
+  $('tauntBox').append(item);
+  while ($('tauntBox').children.length > 3) $('tauntBox').firstChild.remove();
+  setTimeout(() => item.remove(), 4000);
 });
 
 // ---- Bảng chúc mừng và phân thắng bại ----
@@ -232,37 +254,12 @@ function fireworks(on) {
   })();
 }
 
-// ---- Chat nhanh ----
-const QUICK = ['Gà quá 🐔', 'Ván này của tao 😎', 'Chuẩn bị tiền đi 💸', 'Đen thôi, đỏ quên đi 😂',
-  'Quay lẹ lên! ⏩', 'Hên thôi chứ hay gì 🙄', 'Khóc đi 😭', 'Chúc mừng nha 👏'];
-function addMessage(m) {
-  const line = document.createElement('div'), who = document.createElement('b');
-  who.textContent = `${m.name}: `;
-  line.append(who, m.text);
-  $('messages').append(line);
-  while ($('messages').children.length > 30) $('messages').firstChild.remove();
-  $('messages').scrollTop = $('messages').scrollHeight;
+// ---- Nút chọc ghẹo ----
+function renderQuick(list) {
+  $('quick').replaceChildren(...list.map((text, i) => Object.assign(document.createElement('button'), {
+    type: 'button', textContent: text, onclick: () => socket.emit('quick', i),
+  })));
 }
-socket.on('chat', m => {
-  addMessage(m);
-  if (m.id !== me?.id) toast(`💬 ${m.name}: ${m.text}`);
-});
-$('quick').append(...QUICK.map(text => {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.textContent = text;
-  b.onclick = () => socket.emit('chat', text);
-  return b;
-}));
-let lastSent = 0;
-$('chatForm').onsubmit = e => {
-  e.preventDefault();
-  const text = $('chatInput').value.trim();
-  if (!text || Date.now() - lastSent < 1100) return; // giữ lại chữ nếu gửi quá nhanh
-  lastSent = Date.now();
-  socket.emit('chat', text);
-  $('chatInput').value = '';
-};
 
 // ---- Sổ tiền ----
 function money(v) { return `${v / 1000}k`; }
