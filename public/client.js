@@ -72,36 +72,47 @@ function renderTicket() {
   }));
 }
 
-// ---- Giọng đọc và nhạc nền: mặc định bật, nhớ lựa chọn tắt của từng máy ----
-const pref = {
-  get(k) { try { return localStorage.getItem(k) !== 'off'; } catch { return true; } },
-  set(k, on) { try { localStorage.setItem(k, on ? 'on' : 'off'); } catch {} },
-};
-let voice = pref.get('voice'), musicWanted = pref.get('music'), unlocked = false;
+// ---- Giọng đọc và nhạc nền: mỗi lần mở game đều bật ----
+let voice = true, musicWanted = true;
 
+// Một câu dẫn (mo: ngắn, dai: câu vè) rồi tới số (so)
+const SHORT_LINES = 30, LONG_LINES = 16;
 const clip = new Audio();
-clip.onplay = () => Music.duck(true);
-clip.onpause = clip.onended = () => Music.duck(false);
-function callNumber(n) {
+let queue = [];
+function playNext() {
+  const src = queue.shift();
+  if (!src) return Music.duck(false);
+  Music.duck(true);
   clip.muted = false;
-  clip.src = `so${n}.mp3`;
+  clip.src = src;
   clip.play().catch(() => {});
 }
-function stopCall() { clip.pause(); }
+clip.onended = playNext;
+clip.onerror = () => { if (queue.length) playNext(); }; // thiếu câu dẫn thì vẫn đọc số
+function callNumber(n) {
+  // Đếm theo lượt quay để ai cũng nghe cùng câu và lâu mới lặp lại
+  const turn = state.called.length + state.round * 7;
+  const long = state.speed >= 10 || (state.speed >= 7 && turn % 2 === 0);
+  const intro = state.speed < 5 ? [] : long ? [`dai${turn % LONG_LINES + 1}.mp3`] : [`mo${turn % SHORT_LINES + 1}.mp3`];
+  queue = [...intro, `so${n}.mp3`];
+  playNext();
+}
+function stopCall() { queue = []; clip.pause(); Music.duck(false); }
 
 function soundButtons() {
   $('voiceBtn').textContent = `🔊 Đọc số: ${voice ? 'Bật' : 'Tắt'}`;
   $('musicBtn').textContent = `🎵 Nhạc: ${musicWanted ? 'Bật' : 'Tắt'}`;
 }
-// Trình duyệt chỉ cho phát tiếng sau khi người chơi chạm vào trang
+// Trình duyệt chỉ cho phát tiếng khi người chơi chạm vào trang.
+// Chạm lần nào cũng kiểm tra lại, lỡ bị chặn hoặc bị ngắt thì bật tiếp
+let clipReady = false;
 function unlockSound() {
-  if (unlocked) return;
-  unlocked = true;
-  setTrack();
-  if (musicWanted) Music.start();
+  if (musicWanted && !Music.playing()) { setTrack(); Music.start(); }
+  if (clipReady || queue.length || !clip.paused) return;
+  clipReady = true;
   clip.muted = true;
   clip.src = 'so1.mp3';
-  clip.play().then(() => { if (clip.muted) clip.pause(); }).catch(() => (unlocked = false));
+  clip.play().then(() => { if (clip.muted) clip.pause(); }).catch(() => (clipReady = false));
 }
 // Nhạc chờ ở màn hình ngoài, nhạc nền khi đã vào phòng
 function setTrack() {
@@ -109,9 +120,11 @@ function setTrack() {
 }
 setTrack();
 soundButtons();
-document.addEventListener('click', e => {
-  if (!['voiceBtn', 'musicBtn'].includes(e.target.id)) unlockSound();
-}, true);
+for (const type of ['click', 'touchend', 'keydown']) {
+  document.addEventListener(type, e => {
+    if (!['voiceBtn', 'musicBtn'].includes(e.target.id)) unlockSound();
+  }, true);
+}
 
 socket.on('state', s => {
   if (!me) return;
@@ -195,7 +208,6 @@ $('closeBtn').onclick = () => { dismissed = state.round; updateOverlay(); };
 $('ticketBtn').onclick = () => socket.emit('newTicket', t => { me.ticket = t; marked.clear(); save(); renderTicket(); });
 $('voiceBtn').onclick = () => {
   voice = !voice;
-  pref.set('voice', voice);
   soundButtons();
   if (!voice) return stopCall();
   const last = state?.called.at(-1);
@@ -203,9 +215,8 @@ $('voiceBtn').onclick = () => {
 };
 $('musicBtn').onclick = () => {
   // Đang chờ chạm lần đầu thì bấm nút này là phát luôn
-  musicWanted = !Music.on;
+  musicWanted = !Music.playing();
   musicWanted ? Music.start() : Music.stop();
-  pref.set('music', musicWanted);
   soundButtons();
 };
 $('copyBtn').onclick = async () => {

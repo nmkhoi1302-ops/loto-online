@@ -70,6 +70,5 @@ $('avatars').append(...TUY_CHINH.avatar.slice(0, 20).map((value, i) => {
   };
   return b;
 }));
-// Màn "mở gánh": cú chạm này cho phép trình duyệt phát nhạc
-if (store.get()) $('splash').hidden = true;
+// Màn "mở gánh" hiện mỗi lần mở trang: cú chạm này cho phép trình duyệt phát nhạc
 $('splash').onclick = () => ($('splash').hidden = true);

@@ -38,10 +38,12 @@ const Music = {
     }
     this.ctx.resume();
     if (this.useSynth) return this.synth();
-    if (!this.file) {
-      this.file = Object.assign(new Audio(this.src), { loop: true, volume: this.level });
+    this.file ||= Object.assign(new Audio(), { loop: true });
+    if (this.file.dataset.src !== this.src) {
+      this.file.dataset.src = this.file.src = this.src;
       this.file.onerror = () => { this.useSynth = true; if (this.on) this.synth(); };
     }
+    this.file.volume = this.level;
     this.file.play().catch(() => {});
   },
   // Đổi giữa nhạc chờ và nhạc trong phòng
@@ -50,8 +52,12 @@ const Music = {
     const playing = this.on;
     this.file?.pause();
     clearInterval(this.timer);
-    Object.assign(this, { src, step, file: null, useSynth: false });
+    Object.assign(this, { src, step, useSynth: false });
     if (playing) this.start();
+  },
+  playing() {
+    if (!this.on) return false;
+    return this.useSynth ? this.ctx.state === 'running' : !!this.file && !this.file.paused;
   },
   synth() {
     clearInterval(this.timer);
