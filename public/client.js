@@ -75,29 +75,30 @@ function renderTicket() {
 // ---- Giọng đọc và nhạc nền: mỗi lần mở game đều bật ----
 let voice = true, musicWanted = true;
 
-// Một câu dẫn (mo: ngắn, dai: câu vè) rồi tới số (so)
-const SHORT_LINES = 30, LONG_LINES = 16;
+// Mỗi số có 2 câu vè (so và vb), đổi qua lại theo ván
 const clip = new Audio();
-let queue = [];
-function playNext() {
-  const src = queue.shift();
-  if (!src) return Music.duck(false);
-  Music.duck(true);
+let fallback = null;
+// Câu dài hơn nhịp quay thì đọc nhanh lên một chút để không bị cắt ngang
+clip.onloadedmetadata = () => {
+  const room = (state?.speed || 5) - 0.3;
+  clip.playbackRate = Math.min(1.35, Math.max(1, clip.duration / room));
+};
+clip.onplay = () => { if (!clip.muted) Music.duck(true); };
+clip.onpause = clip.onended = () => Music.duck(false);
+clip.onerror = () => { // thiếu câu thứ hai thì đọc câu đầu
+  if (!fallback) return Music.duck(false);
+  clip.src = fallback;
+  fallback = null;
+  clip.play().catch(() => {});
+};
+function callNumber(n) {
+  const second = (state.round + n) % 2 === 1;
+  fallback = second ? `so${n}.mp3` : null;
   clip.muted = false;
-  clip.src = src;
+  clip.src = second ? `vb${n}.mp3` : `so${n}.mp3`;
   clip.play().catch(() => {});
 }
-clip.onended = playNext;
-clip.onerror = () => { if (queue.length) playNext(); }; // thiếu câu dẫn thì vẫn đọc số
-function callNumber(n) {
-  // Đếm theo lượt quay để ai cũng nghe cùng câu và lâu mới lặp lại
-  const turn = state.called.length + state.round * 7;
-  const long = state.speed >= 10 || (state.speed >= 7 && turn % 2 === 0);
-  const intro = state.speed < 5 ? [] : long ? [`dai${turn % LONG_LINES + 1}.mp3`] : [`mo${turn % SHORT_LINES + 1}.mp3`];
-  queue = [...intro, `so${n}.mp3`];
-  playNext();
-}
-function stopCall() { queue = []; clip.pause(); Music.duck(false); }
+function stopCall() { fallback = null; clip.pause(); Music.duck(false); }
 
 function soundButtons() {
   $('voiceBtn').textContent = `🔊 Đọc số: ${voice ? 'Bật' : 'Tắt'}`;
@@ -108,7 +109,7 @@ function soundButtons() {
 let clipReady = false;
 function unlockSound() {
   if (musicWanted && !Music.playing()) { setTrack(); Music.start(); }
-  if (clipReady || queue.length || !clip.paused) return;
+  if (clipReady || !clip.paused) return;
   clipReady = true;
   clip.muted = true;
   clip.src = 'so1.mp3';
