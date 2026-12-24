@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gánh Lô Tô của Mkhoi</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <button id="splash" type="button"><span>🎪 Chạm để mở gánh 🎪</span></button>
+  <main id="lobby">
+    <div class="lights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <h1 id="sign">Gánh Lô Tô của Mkhoi</h1>
+    <button id="mascot" type="button" aria-label="Linh vật"></button>
+    <p id="bubble"></p>
+    <div id="avatars"></div>
+    <input id="name" maxlength="16" placeholder="Tên của bạn">
+    <input id="code" maxlength="4" inputmode="numeric" placeholder="Mã phòng (bỏ trống để tạo mới)">
+    <button id="joinBtn">Vào chơi</button>
+    <p id="error"></p>
+  </main>
+
+  <main id="game" hidden>
+    <header>
+      <span>Phòng <b id="roomCode"></b></span>
+      <span>
+        <button id="copyBtn">Mời bạn</button>
+        <button id="voiceBtn">🔊 Đọc số: Bật</button>
+        <button id="musicBtn">🎵 Nhạc: Bật</button>
+        <button id="exitBtn">Thoát</button>
+      </span>
+    </header>
+
+    <section class="caller">
+      <div id="ball">–</div>
+      <div>
+        <div id="status"></div>
+        <div id="recent"></div>
+      </div>
+    </section>
+
+    <div id="hostBar" hidden>
+      <button id="startBtn">Bắt đầu</button>
+      <button id="resetBtn">Ván mới</button>
+      <label>Cược
+        <select id="bet">
+          <option value="0">Không cược</option><option value="2000">2k</option><option value="5000">5k</option>
+          <option value="10000">10k</option><option value="20000">20k</option>
+        </select>
+      </label>
+      <label>Tốc độ
+        <select id="speed">
+          <option value="3">3 giây</option><option value="5">5 giây</option>
+          <option value="7">7 giây</option><option value="10">10 giây</option><option value="15">15 giây</option><option value="20">20 giây</option>
+        </select>
+      </label>
+    </div>
+
+    <div id="betInfo"></div>
+    <div id="ticket"></div>
+    <div class="actions">
+      <button id="doiBtn" disabled>ĐỢI 😏</button>
+      <button id="kinhBtn">KINH!</button>
+      <button id="ticketBtn">Đổi tờ khác</button>
+    </div>
+
+    <div id="quick"></div>
+
+    <details><summary>💰 Sổ tiền</summary>
+      <div id="ledger"></div>
+      <button id="copyLedgerBtn">Chép sổ</button>
+      <button id="clearLedgerBtn">Xóa sổ</button>
+    </details>
+
+    <details><summary>Bảng số đã gọi</summary><div id="board"></div></details>
+    <h2>Người chơi (<span id="count"></span>)</h2>
+    <ul id="players"></ul>
+  </main>
+
+  <div id="tauntBox"></div>
+  <div id="fx"></div>
+
+  <div id="overlay" hidden>
+    <canvas id="fireworks"></canvas>
+    <div class="card">
+      <div id="cardPic"></div>
+      <div id="cardTitle"></div>
+      <div id="cardName"></div>
+      <div id="cardInfo"></div>
+      <ul id="cardList"></ul>
+      <button id="drawBtn">🎲 Bốc số</button>
+      <button id="closeBtn">Đóng</button>
+    </div>
+  </div>
+
+  <div id="toast" hidden></div>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="tuy-chinh.js"></script>
+  <script src="audio.js"></script>
+  <script src="client.js"></script>
+  <script src="vui.js"></script>
+</body>
+</html>
