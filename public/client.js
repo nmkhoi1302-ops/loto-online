@@ -75,19 +75,40 @@ function renderTicket() {
 // ---- Giọng đọc và nhạc nền: mỗi lần mở game đều bật ----
 let voice = true, musicWanted = true;
 
-// Đọc số bằng giọng có sẵn trên máy người chơi (như bản đầu tiên)
-function callNumber(n) {
-  if (!window.speechSynthesis) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(`Số ${n}`);
-  u.lang = 'vi-VN';
-  const vi = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-').startsWith('vi'));
-  if (vi) u.voice = vi;
-  u.onstart = () => Music.duck(true);
-  u.onend = u.onerror = () => Music.duck(false);
-  speechSynthesis.speak(u);
+// Cả 90 số nằm trong một file giong.mp3 nên máy nào nghe cũng giống nhau.
+// VOICE_MARKS[n - 1] = [giây bắt đầu, độ dài] của số n
+const VOICE_MARKS = [[0.5,0.519],[1.519,0.651],[2.67,0.612],[3.782,0.598],[4.88,0.508],[5.889,0.881],[7.269,0.62],[8.39,0.793],[9.683,0.771],[10.954,0.751],[12.205,0.765],[13.471,0.801],[14.772,0.802],[16.074,0.852],[17.427,0.773],[18.7,0.933],[20.134,0.828],[21.462,1.021],[22.983,1.022],[24.505,0.748],[25.752,0.987],[27.239,1.123],[28.862,0.965],[30.326,0.979],[31.805,0.957],[33.262,1.108],[34.871,1.086],[36.456,1.146],[38.102,1.058],[39.66,0.799],[40.96,1.022],[42.482,1.128],[44.11,1.007],[45.617,1.256],[47.373,0.995],[48.868,1.047],[50.415,1.112],[52.027,1.069],[53.596,0.996],[55.092,0.981],[56.573,0.961],[58.034,1.018],[59.552,1.07],[61.122,1.104],[62.726,1.125],[64.35,1.231],[66.081,1.154],[67.736,1.123],[69.358,1.043],[70.902,0.786],[72.188,0.963],[73.65,1.0],[75.15,0.985],[76.636,1.165],[78.301,0.987],[79.788,1.084],[81.372,0.998],[82.871,1.152],[84.523,1.086],[86.109,0.848],[87.457,1.285],[89.242,1.107],[90.849,1.025],[92.374,1.163],[94.037,1.108],[95.645,1.159],[97.304,1.23],[99.034,1.308],[100.842,1.164],[102.506,0.804],[103.81,0.98],[105.29,1.044],[106.834,0.98],[108.315,1.046],[109.86,1.04],[111.4,1.157],[113.057,1.072],[114.629,1.15],[116.279,1.391],[118.17,0.873],[119.543,1.059],[121.102,1.232],[122.834,1.023],[124.357,1.079],[125.937,1.084],[127.521,1.078],[129.099,1.049],[130.648,1.045],[132.193,1.141],[133.834,0.968]];
+let voiceCtx, voiceBuffer, voiceLoading, voiceNode;
+
+function loadVoice() {
+  voiceCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+  voiceLoading ||= fetch('giong.mp3')
+    .then(r => { if (!r.ok) throw new Error('thiếu giong.mp3'); return r.arrayBuffer(); })
+    .then(data => new Promise((ok, fail) => voiceCtx.decodeAudioData(data, ok, fail)))
+    .then(buffer => (voiceBuffer = buffer))
+    .catch(() => { voiceLoading = null; toast('Không tải được giọng đọc'); });
+  return voiceLoading;
 }
-function stopCall() { window.speechSynthesis?.cancel(); Music.duck(false); }
+async function callNumber(n) {
+  stopCall();
+  await loadVoice();
+  if (!voiceBuffer || !voice || state?.called.at(-1) !== n) return; // đã qua số khác thì bỏ
+  const [start, length] = VOICE_MARKS[n - 1];
+  const node = voiceCtx.createBufferSource();
+  node.buffer = voiceBuffer;
+  node.connect(voiceCtx.destination);
+  node.onended = () => { if (voiceNode === node) { voiceNode = null; Music.duck(false); } };
+  voiceNode = node;
+  Music.duck(true);
+  voiceCtx.resume();
+  node.start(0, start, length);
+}
+function stopCall() {
+  const node = voiceNode;
+  voiceNode = null;
+  node?.stop();
+  Music.duck(false);
+}
 
 function soundButtons() {
   $('voiceBtn').textContent = `🔊 Đọc số: ${voice ? 'Bật' : 'Tắt'}`;
@@ -95,14 +116,10 @@ function soundButtons() {
 }
 // Trình duyệt chỉ cho phát tiếng khi người chơi chạm vào trang.
 // Chạm lần nào cũng kiểm tra lại, lỡ bị chặn hoặc bị ngắt thì bật tiếp
-let speechReady = false;
 function unlockSound() {
   if (musicWanted && !Music.playing()) { setTrack(); Music.start(); }
-  // iPhone cần một câu đọc ngay lúc chạm thì sau đó mới đọc được
-  if (!speechReady && window.speechSynthesis) {
-    speechReady = true;
-    speechSynthesis.speak(new SpeechSynthesisUtterance(''));
-  }
+  loadVoice();
+  voiceCtx.resume();
 }
 // Nhạc chờ ở màn hình ngoài, nhạc nền khi đã vào phòng
 function setTrack() {
