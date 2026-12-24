@@ -74,7 +74,7 @@ const Music = {
     this.ctx?.suspend();
   },
   duck(quiet) { // nhỏ nhạc khi đang đọc số
-    const v = quiet ? this.level * 0.25 : this.level;
+    const v = quiet ? this.level * 0.08 : this.level;
     if (this.file) this.file.volume = v;
     if (this.out) this.out.gain.value = v;
   },
