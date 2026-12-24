@@ -1,6 +1,6 @@
 const socket = io();
 const $ = id => document.getElementById(id);
-let me = null, state = null, marked = new Set(), lastSpoken = null, toastTimer;
+let me = null, state = null, marked = new Set(), voice = false, lastSpoken = null, toastTimer;
 
 // sessionStorage: mỗi tab là một người chơi, tải lại trang vẫn giữ chỗ
 const store = {
@@ -26,7 +26,6 @@ function join(data) {
       return;
     }
     me = res;
-    setTrack();
     const saved = store.get();
     // Chỉ giữ đánh dấu nếu vẫn là tờ cũ
     const sameTicket = saved?.ticket === String(res.ticket);
@@ -35,7 +34,8 @@ function join(data) {
     save();
     $('lobby').hidden = true; $('game').hidden = false;
     renderTicket();
-    renderQuick(res.quick);
+    $('messages').replaceChildren();
+    res.chat.forEach(addMessage);
   });
 }
 const save = () => store.set({ code: me.code, token: me.token, ticket: String(me.ticket), marked: [...marked] });
@@ -47,7 +47,7 @@ socket.on('connect', () => {
 });
 socket.on('notice', toast);
 
-$('joinBtn').onclick = () => join({ name: $('name').value, code: $('code').value.trim(), avatar });
+$('joinBtn').onclick = () => join({ name: $('name').value, code: $('code').value.trim() });
 for (const id of ['name', 'code']) $(id).onkeydown = e => { if (e.key === 'Enter') $('joinBtn').click(); };
 
 function renderTicket() {
@@ -72,59 +72,12 @@ function renderTicket() {
   }));
 }
 
-// ---- Giọng đọc và nhạc nền: mỗi lần mở game đều bật ----
-let voice = true, musicWanted = true;
-
-// Mỗi số có 2 câu vè (so và vb), đổi qua lại theo ván
-const clip = new Audio();
-let fallback = null;
-// Câu dài hơn nhịp quay thì đọc nhanh lên một chút để không bị cắt ngang
-clip.onloadedmetadata = () => {
-  const room = (state?.speed || 5) - 0.3;
-  clip.playbackRate = Math.min(1.35, Math.max(1, clip.duration / room));
-};
-clip.onplay = () => { if (!clip.muted) Music.duck(true); };
-clip.onpause = clip.onended = () => Music.duck(false);
-clip.onerror = () => { // thiếu câu thứ hai thì đọc câu đầu
-  if (!fallback) return Music.duck(false);
-  clip.src = fallback;
-  fallback = null;
-  clip.play().catch(() => {});
-};
-function callNumber(n) {
-  const second = (state.round + n) % 2 === 1;
-  fallback = second ? `so${n}.mp3` : null;
-  clip.muted = false;
-  clip.src = second ? `vb${n}.mp3` : `so${n}.mp3`;
-  clip.play().catch(() => {});
-}
-function stopCall() { fallback = null; clip.pause(); Music.duck(false); }
-
-function soundButtons() {
-  $('voiceBtn').textContent = `🔊 Đọc số: ${voice ? 'Bật' : 'Tắt'}`;
-  $('musicBtn').textContent = `🎵 Nhạc: ${musicWanted ? 'Bật' : 'Tắt'}`;
-}
-// Trình duyệt chỉ cho phát tiếng khi người chơi chạm vào trang.
-// Chạm lần nào cũng kiểm tra lại, lỡ bị chặn hoặc bị ngắt thì bật tiếp
-let clipReady = false;
-function unlockSound() {
-  if (musicWanted && !Music.playing()) { setTrack(); Music.start(); }
-  if (clipReady || !clip.paused) return;
-  clipReady = true;
-  clip.muted = true;
-  clip.src = 'so1.mp3';
-  clip.play().then(() => { if (clip.muted) clip.pause(); }).catch(() => (clipReady = false));
-}
-// Nhạc chờ ở màn hình ngoài, nhạc nền khi đã vào phòng
-function setTrack() {
-  me ? Music.track(TUY_CHINH.nhacNen, STEP) : Music.track(TUY_CHINH.nhacCho, 0.26);
-}
-setTrack();
-soundButtons();
-for (const type of ['click', 'touchend', 'keydown']) {
-  document.addEventListener(type, e => {
-    if (!['voiceBtn', 'musicBtn'].includes(e.target.id)) unlockSound();
-  }, true);
+function speak(n) {
+  if (!voice || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(`Số ${n}`);
+  u.lang = 'vi-VN';
+  speechSynthesis.speak(u);
 }
 
 socket.on('state', s => {
@@ -138,9 +91,7 @@ socket.on('state', s => {
 
   $('roomCode').textContent = s.code;
   $('ball').textContent = last ?? '–';
-  state = s;
-  if (!s.called.length) stopCall();
-  if (voice && last && last !== lastSpoken && s.status !== 'waiting') callNumber(last);
+  if (last && last !== lastSpoken && s.status !== 'waiting') speak(last);
   lastSpoken = last ?? null;
   $('recent').textContent = s.called.slice(-6, -1).reverse().join(' · ');
   $('status').textContent = s.winner
@@ -180,15 +131,7 @@ socket.on('state', s => {
   $('count').textContent = s.players.length;
   $('players').replaceChildren(...s.players.map(p => {
     const li = document.createElement('li');
-    const who = Object.assign(document.createElement('span'), { className: 'who',
-      textContent: `${p.name}${p.host ? ' 👑' : ''}${p.waiting ? ' 🔥 đang đợi' : ''} — thắng ${p.wins} ván` });
-    li.append(p.online ? '🟢' : '⚪', picture(avatarOf(p.avatar), 'mini'), who);
-    if (p.id !== me.id) li.append(...THROWS.map((icon, item) => {
-      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: icon,
-        onclick: () => socket.emit('nem', { to: p.id, item }) });
-      b.setAttribute('aria-label', `Ném ${THROW_NAMES[item]} vào ${p.name}`);
-      return b;
-    }));
+    li.textContent = `${p.online ? '🟢' : '⚪'} ${p.name}${p.host ? ' 👑' : ''}${p.waiting ? ' 🔥 đang đợi' : ''} — thắng ${p.wins} ván`;
     return li;
   }));
 });
@@ -209,16 +152,8 @@ $('closeBtn').onclick = () => { dismissed = state.round; updateOverlay(); };
 $('ticketBtn').onclick = () => socket.emit('newTicket', t => { me.ticket = t; marked.clear(); save(); renderTicket(); });
 $('voiceBtn').onclick = () => {
   voice = !voice;
-  soundButtons();
-  if (!voice) return stopCall();
-  const last = state?.called.at(-1);
-  if (last) callNumber(last);
-};
-$('musicBtn').onclick = () => {
-  // Đang chờ chạm lần đầu thì bấm nút này là phát luôn
-  musicWanted = !Music.playing();
-  musicWanted ? Music.start() : Music.stop();
-  soundButtons();
+  $('voiceBtn').textContent = `🔊 Đọc số: ${voice ? 'Bật' : 'Tắt'}`;
+  if (voice && state?.called.length) speak(state.called.at(-1));
 };
 $('copyBtn').onclick = async () => {
   const link = `${location.origin}/?phong=${me.code}`;
@@ -228,7 +163,7 @@ $('copyBtn').onclick = async () => {
 $('exitBtn').onclick = () => { socket.emit('exit'); store.set(null); location.href = '/'; };
 
 // ---- Báo đợi ----
-let shouted = new Set();
+let shouted = new Set(), tauntTimer;
 function waitingNow() {
   if (!state) return [];
   const called = new Set(state.called);
@@ -239,16 +174,15 @@ function updateDoi() {
   const live = state.status === 'playing' || state.status === 'paused';
   $('doiBtn').disabled = !live || state.spectators.includes(me.id) || !waitingNow().some(i => !shouted.has(i));
 }
-// Thông báo nổi trên đầu màn hình, giữ tối đa 3 cái
 socket.on('taunt', text => {
-  const item = Object.assign(document.createElement('div'), { textContent: text });
-  $('tauntBox').append(item);
-  while ($('tauntBox').children.length > 3) $('tauntBox').firstChild.remove();
-  setTimeout(() => item.remove(), 4000);
+  $('tauntBox').textContent = text;
+  $('tauntBox').hidden = false;
+  clearTimeout(tauntTimer);
+  tauntTimer = setTimeout(() => ($('tauntBox').hidden = true), 4000);
 });
 
 // ---- Bảng chúc mừng và phân thắng bại ----
-let dismissed = 0, fireworksOn = false, celebrated = 0;
+let dismissed = 0, fireworksOn = false;
 function updateOverlay() {
   const { winner, contest, status, round } = state;
   const tie = status === 'tiebreak';
@@ -256,8 +190,6 @@ function updateOverlay() {
   $('overlay').hidden = !show;
   fireworks(show && !!winner);
   if (!show) return;
-  $('cardPic').replaceChildren(...(tie ? [] : [picture(TUY_CHINH.meme.thang.hinh, 'card-pic')]));
-  if (!tie && celebrated !== round) { celebrated = round; sfx('thang'); }
   $('cardTitle').textContent = tie ? '⚔️ Kinh cùng lúc!' : '🏆 CHÚC MỪNG NGƯỜI THẮNG';
   $('cardName').textContent = tie ? '' : winner.name;
   $('cardInfo').textContent = tie ? `Ai bốc số lớn nhất sẽ thắng (quá 8 giây máy tự bốc)` : `Hàng thắng: ${winner.numbers.join(' - ')}${winner.prize ? ` · Ăn ${money(winner.prize)}` : ''}`;
@@ -300,12 +232,37 @@ function fireworks(on) {
   })();
 }
 
-// ---- Nút chọc ghẹo ----
-function renderQuick(list) {
-  $('quick').replaceChildren(...list.map((text, i) => Object.assign(document.createElement('button'), {
-    type: 'button', textContent: text, onclick: () => socket.emit('quick', i),
-  })));
+// ---- Chat nhanh ----
+const QUICK = ['Gà quá 🐔', 'Ván này của tao 😎', 'Chuẩn bị tiền đi 💸', 'Đen thôi, đỏ quên đi 😂',
+  'Quay lẹ lên! ⏩', 'Hên thôi chứ hay gì 🙄', 'Khóc đi 😭', 'Chúc mừng nha 👏'];
+function addMessage(m) {
+  const line = document.createElement('div'), who = document.createElement('b');
+  who.textContent = `${m.name}: `;
+  line.append(who, m.text);
+  $('messages').append(line);
+  while ($('messages').children.length > 30) $('messages').firstChild.remove();
+  $('messages').scrollTop = $('messages').scrollHeight;
 }
+socket.on('chat', m => {
+  addMessage(m);
+  if (m.id !== me?.id) toast(`💬 ${m.name}: ${m.text}`);
+});
+$('quick').append(...QUICK.map(text => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = text;
+  b.onclick = () => socket.emit('chat', text);
+  return b;
+}));
+let lastSent = 0;
+$('chatForm').onsubmit = e => {
+  e.preventDefault();
+  const text = $('chatInput').value.trim();
+  if (!text || Date.now() - lastSent < 1100) return; // giữ lại chữ nếu gửi quá nhanh
+  lastSent = Date.now();
+  socket.emit('chat', text);
+  $('chatInput').value = '';
+};
 
 // ---- Sổ tiền ----
 function money(v) { return `${v / 1000}k`; }
