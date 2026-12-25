@@ -35,7 +35,7 @@
       </section>
       <div class="lobby-foot">🌸 Chúc cả nhà một ván đỏ rực! 🌸</div>
     </div>
-    <div class="lobby-note">Tạo phòng mới hoặc nhập mã phòng bạn bè gửi để tham gia.</div>
+    <section class="room-directory"><div class="directory-head"><div><span class="section-kicker">📡 ĐANG LÊN ĐÈN</span><h2>Gánh đang mở</h2></div><button id="refreshRooms" class="soft-btn">↻ Làm mới</button></div><div id="roomList" class="room-list"><p class="muted">Đang tìm phòng...</p></div></section><div class="lobby-note">Tạo phòng mới hoặc chọn một gánh đang mở để tham gia.</div>
   </main>
 
   <main id="game" class="game-shell" hidden>
@@ -43,8 +43,8 @@
       <div class="room-brand"><span class="brand-icon">🎪</span><div><strong>GÁNH LÔ TÔ</strong><small>Phòng <b id="roomCode"></b> · <span id="count">0</span>/15 người</small></div></div>
       <div class="header-actions">
         <button id="copyBtn" class="soft-btn">🔗 <span>Mời bạn</span></button>
-        <button id="voiceBtn" class="soft-btn">🔊 Đọc số: Bật</button>
-        <button id="musicBtn" class="soft-btn">🎵 Nhạc: Bật</button>
+        <button id="voiceBtn" class="soft-btn">🎙️ MC số + vè: Bật</button>
+        <button id="musicBtn" class="soft-btn">🎵 Nhạc: Bật</button><button id="fullscreenBtn" class="soft-btn">⛶ Toàn màn hình</button>
         <button id="exitBtn" class="icon-btn" aria-label="Thoát phòng" title="Thoát phòng">↗</button>
       </div>
     </header>
@@ -60,7 +60,7 @@
             <div class="caller-copy"><div id="status">Chờ chủ phòng bắt đầu</div><div class="recent-label">CÁC SỐ TRƯỚC ĐÓ</div><div id="recent">Chưa có số nào</div></div>
           </div>
           <div class="caller-progress"><span id="calledProgress"></span></div>
-          <div class="caller-foot"><span id="calledCount">0/90 số</span><span>🎲 Chúc may mắn!</span></div>
+          <div class="caller-foot"><span id="calledCount">0/90 số</span><span id="verseLine">🎙️ MC đang chờ số đầu tiên...</span></div>
         </section>
 
         <section id="hostBar" class="host-panel" hidden>
@@ -69,7 +69,7 @@
             <label>Mức cược<select id="bet"><option value="0">Không cược</option><option value="2000">2k</option><option value="5000">5k</option><option value="10000">10k</option><option value="20000">20k</option></select></label>
             <label>Tốc độ gọi<select id="speed"><option value="3">3 giây</option><option value="5">5 giây</option><option value="7">7 giây</option><option value="10">10 giây</option><option value="15">15 giây</option><option value="20">20 giây</option></select></label>
             <button id="startBtn" class="primary-cta host-start">BẮT ĐẦU</button>
-            <button id="resetBtn" class="soft-btn">↻ Ván mới</button>
+            <button id="resetBtn" class="soft-btn">↻ Ván mới</button><button id="lockBtn" class="soft-btn">🔒 Khóa phòng</button><button id="closeRoomBtn" class="soft-btn danger-btn">Đóng gánh</button>
           </div>
           <div class="host-tip">Chốt mức cược và tốc độ trước khi bắt đầu ván.</div>
         </section>
@@ -78,7 +78,7 @@
           <div class="panel-heading"><div><span class="section-kicker">🎟️ VÉ CỦA BẠN</span><h2>Dò số thật kỹ nha!</h2></div><button id="ticketBtn" class="soft-btn">🔄 Đổi tờ</button></div>
           <div id="betInfo"></div>
           <div id="ticket"></div>
-          <div class="ticket-legend"><span><i class="legend-empty"></i> Chưa gọi</span><span><i class="legend-marked"></i> Đã gọi · tự động đánh dấu</span></div>
+          <div id="rowStats" class="row-stats" aria-live="polite"></div><div id="nearAlert" class="near-alert" hidden>🔥 Sắp KINH! Còn thiếu 1 số!</div><div class="ticket-legend"><span><i class="legend-empty"></i> Chưa gọi</span><span><i class="legend-marked"></i> Đã gọi · tự động đánh dấu</span></div>
           <div class="actions">
             <button id="doiBtn" disabled>ĐỢI 😏</button>
             <button id="kinhBtn">KINH! 🔔</button>
@@ -88,8 +88,8 @@
       </section>
 
       <aside class="side-column">
-        <section class="side-card quick-card"><div class="side-heading"><h2>💬 Chọc ghẹo</h2><small>Chọn câu để gửi cả phòng</small></div><div id="quick"></div></section>
-        <section class="side-card"><div class="side-heading"><h2>👥 Người trong gánh</h2><span class="mini-count">Tối đa 15</span></div><ul id="players"></ul></section>
+        <section class="side-card quick-card"><div class="side-heading"><h2>🎉 Biểu cảm gánh</h2><small>Không chat chữ · chỉ vui bằng biểu cảm</small></div><div id="quick"></div><div id="reactions" class="reactions"><button data-reaction="👏">👏</button><button data-reaction="😂">😂</button><button data-reaction="🔥">🔥</button><button data-reaction="❤️">❤️</button><button data-reaction="😱">😱</button></div></section>
+        <section class="side-card"><div class="side-heading"><h2>👥 Người trong gánh</h2><span class="mini-count">Tối đa 15</span></div><ul id="players"></ul><div class="side-heading rank-heading"><h2>🏆 Bảng vàng</h2></div><div id="leaderboard" class="leaderboard"></div></section>
         <details class="side-card"><summary>💰 Sổ tiền & đối soát</summary><p class="ledger-note">Sổ chỉ ghi nhận ai trả ai, không tự chuyển tiền.</p><div id="ledger"></div><div class="ledger-actions"><button id="copyLedgerBtn" class="soft-btn">📋 Chép sổ</button><button id="clearLedgerBtn" class="soft-btn danger-btn">Xóa sổ</button></div></details>
         <details class="side-card"><summary>🔢 Bảng 90 số đã gọi</summary><div id="board"></div></details>
         <details class="side-card"><summary>📖 Luật chơi nhanh</summary><ol class="rules-list"><li>Mỗi vé có 9 hàng, mỗi hàng 5 số.</li><li>Đủ 4 số một hàng thì bấm ĐỢI.</li><li>Đủ 5 số một hàng thì bấm KINH.</li><li>Kinh trật bị khóa 10 giây.</li><li>Nhiều người cùng KINH sẽ bốc số phân thắng bại.</li></ol></details>
@@ -100,5 +100,5 @@
   <div id="tauntBox"></div><div id="fx"></div>
   <div id="overlay" hidden><canvas id="fireworks"></canvas><div class="card"><div id="cardPic"></div><div id="cardTitle"></div><div id="cardName"></div><div id="cardInfo"></div><ul id="cardList"></ul><button id="drawBtn">🎲 Bốc số</button><button id="closeBtn">Đóng</button></div></div>
   <div id="toast" hidden></div>
-  <script src="/socket.io/socket.io.js"></script><script src="tuy-chinh.js"></script><script src="audio.js"></script><script src="client.js"></script><script src="vui.js"></script>
+  <script src="/socket.io/socket.io.js"></script><script src="tuy-chinh.js"></script><script src="verses.js"></script><script src="audio.js"></script><script src="client.js"></script><script src="vui.js"></script>
 </body></html>

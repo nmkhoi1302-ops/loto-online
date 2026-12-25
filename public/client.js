@@ -17,6 +17,9 @@ function toast(text) {
   toastTimer = setTimeout(() => ($('toast').hidden = true), 3500);
 }
 
+function refreshRooms() { socket.emit('listRooms', rooms => { $('roomList').replaceChildren(...(rooms.length ? rooms.map(r => { const card=document.createElement('div'); card.className='room-item'; const info=document.createElement('div'); const name=document.createElement('strong'); name.textContent=`Phòng ${r.code}`; const meta=document.createElement('small'); meta.textContent=`${r.count}/15 người · ${({waiting:'Đang chờ',playing:'Đang chơi',paused:'Tạm dừng',claiming:'Có người KINH',tiebreak:'Phân thắng bại',ended:'Đã kết thúc'})[r.status] || r.status}${r.locked?' · 🔒':''}`; info.append(name,meta); const btn=document.createElement('button'); btn.textContent=r.locked?'Đang khóa':'Vào gánh'; btn.disabled=r.locked; btn.onclick=()=>{ $('code').value=r.code; join({name:$('name').value,code:r.code,avatar}); window.scrollTo({top:0,behavior:'smooth'}); }; card.append(info,btn); return card; }) : [Object.assign(document.createElement('p'),{className:'muted',textContent:'Chưa có gánh nào đang mở. Mày có thể tự mở gánh mới.'})])); }); }
+$('refreshRooms').onclick=refreshRooms; setInterval(()=>{ if (!$('lobby').hidden) refreshRooms(); },7000);
+
 function join(data) {
   socket.emit('join', data, res => {
     if (res.error) {
@@ -41,11 +44,14 @@ function join(data) {
 const save = () => store.set({ code: me.code, token: me.token, ticket: String(me.ticket), marked: [...marked] });
 
 socket.on('connect', () => {
+  refreshRooms();
   const saved = store.get();
   const invited = new URLSearchParams(location.search).get('phong');
   if (saved && (!invited || invited === saved.code)) join(saved);
 });
 socket.on('notice', toast);
+socket.on('kicked', () => { store.set(null); me=null; state=null; $('game').hidden=true; $('lobby').hidden=false; refreshRooms(); });
+socket.on('roomClosed', () => { toast('Gánh đã được chủ phòng đóng.'); store.set(null); me=null; state=null; $('game').hidden=true; $('lobby').hidden=false; refreshRooms(); });
 
 $('joinBtn').onclick = () => join({ name: $('name').value, code: $('code').value.trim(), avatar });
 for (const id of ['name', 'code']) $(id).onkeydown = e => { if (e.key === 'Enter') $('joinBtn').click(); };
@@ -90,17 +96,18 @@ function loadVoice() {
 }
 async function callNumber(n) {
   stopCall();
-  await loadVoice();
-  if (!voiceBuffer || !voice || state?.called.at(-1) !== n) return; // đã qua số khác thì bỏ
-  const [start, length] = VOICE_MARKS[n - 1];
-  const node = voiceCtx.createBufferSource();
-  node.buffer = voiceBuffer;
-  node.connect(voiceCtx.destination);
-  node.onended = () => { if (voiceNode === node) { voiceNode = null; Music.duck(false); } };
-  voiceNode = node;
-  Music.duck(true);
-  voiceCtx.resume();
-  node.start(0, start, length);
+  if (!voice || state?.called.at(-1) !== n) return;
+  const line = window.LOTO_VERSES?.[n - 1] || `Số ${n}, mời cả gánh dò số!`;
+  $('verseLine').textContent = line;
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+    const spokenLine = line.replace(/^\d+\s*[–-]\s*/, '');
+    const utter = new SpeechSynthesisUtterance(`Số ${n}. ${spokenLine}`);
+    utter.lang = 'vi-VN'; utter.rate = 0.94; utter.pitch = 1.05;
+    window.speechSynthesis.speak(utter);
+  } else {
+    toast(`Số ${n}: ${line}`);
+  }
 }
 // Báo bắt đầu ván: kèn, câu thông báo (file batdau.mp3) và popup cho mọi người
 let startBuffer;
@@ -124,6 +131,7 @@ async function announceStart() {
   } catch {} // thiếu file thì vẫn còn tiếng kèn
 }
 function stopCall() {
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   const node = voiceNode;
   voiceNode = null;
   node?.stop();
@@ -131,15 +139,14 @@ function stopCall() {
 }
 
 function soundButtons() {
-  $('voiceBtn').textContent = `🔊 Đọc số: ${voice ? 'Bật' : 'Tắt'}`;
+  $('voiceBtn').textContent = `🎙️ MC số + vè: ${voice ? 'Bật' : 'Tắt'}`;
   $('musicBtn').textContent = `🎵 Nhạc: ${musicWanted ? 'Bật' : 'Tắt'}`;
 }
 // Trình duyệt chỉ cho phát tiếng khi người chơi chạm vào trang.
 // Chạm lần nào cũng kiểm tra lại, lỡ bị chặn hoặc bị ngắt thì bật tiếp
 function unlockSound() {
   if (musicWanted && !Music.playing()) { setTrack(); Music.start(); }
-  loadVoice();
-  voiceCtx.resume();
+  voiceCtx?.resume();
 }
 // Nhạc chờ ở màn hình ngoài, nhạc nền khi đã vào phòng
 function setTrack() {
@@ -168,6 +175,9 @@ socket.on('state', s => {
   if (stale.length) stale.forEach(n => marked.delete(n));
   save();
   renderTicket();
+  const rowCounts = me.ticket.map(row => row.filter(n => n && s.called.includes(n)).length);
+  $('rowStats').replaceChildren(...rowCounts.map((count,i)=>{ const d=document.createElement('div'); d.className='row-stat'; const b=document.createElement('b'); b.textContent=`${count}/5 · thiếu ${5-count}`; d.append(b,document.createTextNode(`Hàng ${i+1}`)); return d; }));
+  $('nearAlert').hidden = !rowCounts.some(n => n===4) || s.spectators.includes(me.id) || !!s.winner;
   const isHost = s.players.find(p => p.id === me.id)?.host;
   const last = s.called.at(-1);
 
@@ -190,6 +200,7 @@ socket.on('state', s => {
         ended: 'Đã gọi hết số' }[s.status];
 
   $('hostBar').hidden = !isHost;
+  $('lockBtn').textContent = s.locked ? '🔓 Mở phòng' : '🔒 Khóa phòng';
   $('bet').value = s.bet;
   $('bet').disabled = s.status !== 'waiting';
   $('betInfo').textContent = !s.bet ? '' : s.spectators.includes(me.id)
@@ -216,11 +227,13 @@ socket.on('state', s => {
     return el;
   }));
   $('count').textContent = s.players.length;
+  $('leaderboard').replaceChildren(...[...s.players].sort((a,b)=>b.wins-a.wins).map((p,i)=>{ const d=document.createElement('div'); d.className='rank-row'; d.innerHTML=''; const a=document.createElement('span'); a.textContent=`${['🥇','🥈','🥉'][i]||'🏅'} ${p.name}`; const b=document.createElement('strong'); b.textContent=`${p.wins} thắng`; d.append(a,b); return d; }));
   $('players').replaceChildren(...s.players.map(p => {
     const li = document.createElement('li');
     const who = Object.assign(document.createElement('span'), { className: 'who',
-      textContent: `${p.name}${p.host ? ' 👑' : ''}${p.waiting ? ' 🔥 đang đợi' : ''} — thắng ${p.wins} ván` });
+      textContent: `${p.name}${p.host ? ' 👑' : ''}${p.waiting ? ' 🔥 đang đợi' : ''} — thắng ${p.wins} ván${p.wins >= 5 ? ' · 👑 Vua KINH' : p.wins >= 3 ? ' · 🌟 Tay chơi đỏ vận' : p.waiting ? ' · 🔥 Thánh Đợi' : ''}` });
     li.append(p.online ? '🟢' : '⚪', picture(avatarOf(p.avatar), 'mini'), who);
+    if (isHost && p.id !== me.id) { const kick=Object.assign(document.createElement('button'),{type:'button',textContent:'✕',title:`Mời ${p.name} ra`,onclick:()=>{if(confirm(`Mời ${p.name} ra khỏi phòng?`)) socket.emit('kick',p.id);}}); li.append(kick); }
     if (p.id !== me.id) li.append(...THROWS.map((icon, item) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', textContent: icon,
         onclick: () => socket.emit('nem', { to: p.id, item }) });
@@ -236,6 +249,10 @@ $('resetBtn').onclick = () => {
   if (state.status === 'ended' || state.status === 'waiting' || confirm('Bỏ ván đang chơi?')) socket.emit('reset');
 };
 $('speed').onchange = e => socket.emit('speed', Number(e.target.value));
+$('lockBtn').onclick = () => socket.emit('lockRoom', !state?.locked);
+$('closeRoomBtn').onclick = () => { if (confirm('Đóng gánh và đưa tất cả người chơi về sảnh?')) socket.emit('closeRoom'); };
+$('fullscreenBtn').onclick = async () => { try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); else await document.exitFullscreen(); } catch { toast('Trình duyệt không hỗ trợ toàn màn hình.'); } };
+document.querySelectorAll('[data-reaction]').forEach(b => b.onclick = () => socket.emit('reaction', b.dataset.reaction));
 $('kinhBtn').onclick = () => socket.emit('kinh');
 $('doiBtn').onclick = () => {
   shouted = new Set(waitingNow());
