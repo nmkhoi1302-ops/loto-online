@@ -30,4 +30,6 @@ assert.equal(transfers(ledger).reduce((sum, x) => sum + x.amount, 0), 20000);
 const bag = newBag();
 assert.equal(bag.length, 90);
 assert.equal(new Set(bag).size, 90);
-console.log('OK: 500 vé, luật ĐỢI/KINH, túi số và sổ tiền.');
+const verseSource = require('node:fs').readFileSync(require('node:path').join(__dirname, 'public/verses.js'), 'utf8');
+assert.equal((verseSource.match(/'\d{2} –/g) || []).length, 90);
+console.log('OK: 500 vé, luật ĐỢI/KINH, túi số, sổ tiền và đủ 90 lời vè.');

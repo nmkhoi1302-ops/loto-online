@@ -27,7 +27,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/healthz', (_req, res) => res.status(200).json({ ok: true, service: 'loto-online', storage: 'ram' }));
 const server = http.createServer(app);
 const io = new Server(server);
-const rooms = new Map();                  // trạng thái đang chạy trong RAM; PostgreSQL là nơi lưu bền vững
+const rooms = new Map();                  // trạng thái phòng đang chạy trong RAM; không lưu bền vững
 
 // Có cược thì chỉ người có mặt lúc bắt đầu ván mới được tính
 const canPlay = (room, p) => !room.bet || !room.roundPlayers || room.roundPlayers.some(x => x.id === p.id);
@@ -41,6 +41,7 @@ const cleanName = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 16);
 function publicState(room) {
   return {
     code: room.code,
+    locked: !!room.locked,
     status: room.status,                  // waiting | playing | paused | claiming | tiebreak | ended
     round: room.round,
     bet: room.bet,
@@ -121,7 +122,7 @@ function drawLot(room, player) {
 function createRoom() {
   let code;
   do { code = String(crypto.randomInt(1000, 10000)); } while (rooms.has(code));
-  const room = { code, players: new Map(), bet: 0, ledger: new Map(), hostId: null, speed: 5, timer: null, cleanup: null };
+  const room = { code, players: new Map(), bet: 0, ledger: new Map(), hostId: null, speed: 5, timer: null, cleanup: null, locked: false };
   resetRound(room);
   rooms.set(code, room);
   return room;
@@ -156,12 +157,18 @@ io.on('connection', socket => {
   }
 
   // Vào phòng mới, vào phòng có sẵn, hoặc kết nối lại bằng token
+  socket.on('listRooms', reply => {
+    if (typeof reply !== 'function') return;
+    reply([...rooms.values()].map(r => ({ code: r.code, count: [...r.players.values()].filter(p => p.socketId).length, status: r.status, locked: !!r.locked, round: r.round })).filter(r => r.count > 0).sort((a,b) => b.count-a.count));
+  });
+
   socket.on('join', (data, reply) => {
     if (typeof reply !== 'function') return;
     const { code, name, token, avatar } = data || {};
     leave(false);
     let target = code ? rooms.get(String(code)) : null;
     if (code && !target) return reply({ error: 'Không tìm thấy phòng này.' });
+    if (target?.locked && !token) return reply({ error: 'Phòng đang khóa, chủ gánh chưa mở cho người mới.' });
 
     let p = target && token ? [...target.players.values()].find(x => x.token === token) : null;
     if (!p) {
@@ -216,6 +223,9 @@ io.on('connection', socket => {
     broadcast(room);
   }));
   socket.on('reset', hostOnly(() => { resetRound(room); broadcast(room); }));
+  socket.on('lockRoom', hostOnly(value => { room.locked = !!value; notice(room, room.locked ? '🔒 Chủ gánh đã khóa phòng.' : '🔓 Phòng đã mở cho người mới.'); broadcast(room); }));
+  socket.on('kick', hostOnly(id => { const target = room.players.get(String(id)); if (!target || target.id === player.id) return; const targetSocket = target.socketId && io.sockets.sockets.get(target.socketId); if (targetSocket) { targetSocket.emit('notice', 'Bạn đã được chủ gánh mời ra khỏi phòng.'); targetSocket.emit('kicked'); setTimeout(() => targetSocket.disconnect(true), 120); } room.players.delete(target.id); ensureHost(room); broadcast(room); }));
+  socket.on('closeRoom', hostOnly(() => { stopTimer(room); clearTimeout(room.phaseTimer); io.to(room.code).emit('roomClosed'); rooms.delete(room.code); }));
 
   // Server tự đối chiếu, không tin dữ liệu từ máy người chơi
   socket.on('kinh', () => {
@@ -266,6 +276,9 @@ io.on('connection', socket => {
     room.ledger.clear();
     broadcast(room);
   }));
+
+  let lastReaction = 0;
+  socket.on('reaction', emoji => { if (!room || !['👏','😂','🔥','❤️','😱'].includes(emoji) || Date.now()-lastReaction < 1200) return; lastReaction=Date.now(); io.to(room.code).emit('taunt', `${player.name}: ${emoji}`); });
 
   let lastQuick = 0;
   socket.on('quick', i => {
