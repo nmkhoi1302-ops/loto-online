@@ -23,9 +23,11 @@ const TAUNTS = [
 
 const app = express();
 app.use(express.static(path.join(__dirname, 'public')));
+// Health check để Render và công cụ giám sát kiểm tra tiến trình.
+app.get('/healthz', (_req, res) => res.status(200).json({ ok: true, service: 'loto-online', storage: 'ram' }));
 const server = http.createServer(app);
 const io = new Server(server);
-const rooms = new Map();                  // lưu trong RAM
+const rooms = new Map();                  // trạng thái đang chạy trong RAM; PostgreSQL là nơi lưu bền vững
 
 // Có cược thì chỉ người có mặt lúc bắt đầu ván mới được tính
 const canPlay = (room, p) => !room.bet || !room.roundPlayers || room.roundPlayers.some(x => x.id === p.id);
@@ -147,7 +149,7 @@ io.on('connection', socket => {
       stopTimer(r);
       if (r.status === 'playing') r.status = 'paused';
       clearTimeout(r.cleanup);
-      r.cleanup = setTimeout(() => rooms.delete(r.code), EMPTY_ROOM_TTL);
+      r.cleanup = setTimeout(() => { rooms.delete(r.code); }, EMPTY_ROOM_TTL);
       r.cleanup.unref();
     }
     room = player = null;
@@ -287,4 +289,18 @@ io.on('connection', socket => {
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log(`Lô tô chạy tại http://localhost:${PORT}`));
+
+function boot() {
+  server.listen(PORT, () => console.log(`Lô tô chạy tại http://localhost:${PORT} (RAM mode)`));
+}
+
+function shutdown(signal) {
+  console.log(`[server] Nhận ${signal}, đang đóng...`);
+  for (const room of rooms.values()) stopTimer(room);
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 8000).unref();
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+boot();

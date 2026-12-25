@@ -1,27 +1,32 @@
-# Lô Tô nhà cái Khôi đẹp trai
+# Gánh Lô Tô của Mkhoi — RAM Edition
 
-## Chạy trên máy (cần Node.js 18 trở lên)
-    npm install
-    npm start
-Mở http://localhost:3000. Người cùng Wi-Fi vào bằng http://<IP-máy-bạn>:3000.
+## Deploy trên Render Free
+- Runtime: Node
+- Build Command: `npm install`
+- Start Command: `npm start`
+- Root Directory: để trống
+- Instance: Free
+- Không cần PostgreSQL hoặc Environment Variables.
 
-## Đưa lên mạng (ví dụ Render)
-1. Đưa thư mục này lên một repo GitHub.
-2. Trên render.com chọn New > Web Service, chọn repo.
-3. Build command: `npm install` - Start command: `npm start`.
-4. Lấy link được cấp gửi cho bạn bè.
+## Lưu ý dữ liệu
+Phòng chơi và sổ tiền chỉ được giữ trong RAM của tiến trình. Khi Render khởi động lại, ngủ rồi thức dậy, hoặc deploy phiên bản mới, phòng và sổ tiền đang hoạt động sẽ mất. Đây là chủ đích của bản RAM Edition; hãy dùng **Chép sổ** để lưu sổ tiền ra ngoài trước khi kết thúc.
 
-Gói miễn phí có thể ngủ khi lâu không có ai vào, lần mở đầu sẽ chậm.
+## Tính năng chính
+- Tối đa 15 người/phòng; mã phòng 4 chữ số; tự chuyển chủ phòng khi chủ rời mạng.
+- Vé 9x9, 5 số mỗi hàng; đổi vé trước khi bắt đầu.
+- Tốc độ gọi số 3/5/7/10/15/20 giây; cược 0/2k/5k/10k/20k.
+- Tự động đánh dấu số đã gọi trên vé.
+- ĐỢI/KINH được máy chủ kiểm tra; xử lý nhiều người KINH và bốc số phân thắng bại.
+- Sổ tiền trong phòng, Chép sổ, câu chọc ghẹo và ném vật phẩm.
 
-## Luật
-- Tờ dò 9x9, mỗi hàng 5 số, số từ 1 đến 90.
-- Đủ 5 số trên một hàng thì bấm KINH. Server tự kiểm tra; kinh trật bị khóa 10 giây.
-- Người bấm đúng đầu tiên thắng.
+## Chạy local
+```bash
+npm install
+npm start
+```
+Mở `http://localhost:3000`.
 
-## Cấu trúc
-- `game.js`: luật chơi
-- `server.js`: phòng chơi, quay số
-- `public/`: giao diện
-- `npm test`: giả lập 10 người chơi
-
-Lưu ý: dữ liệu phòng nằm trong RAM, khởi động lại server là mất.
+## Kiểm tra
+```bash
+npm test
+```
