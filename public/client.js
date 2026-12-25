@@ -103,6 +103,27 @@ async function callNumber(n) {
   voiceCtx.resume();
   node.start(0, start, length);
 }
+// Báo bắt đầu ván: kèn, câu thông báo (file batdau.mp3) và popup cho mọi người
+let startBuffer;
+async function announceStart() {
+  const item = Object.assign(document.createElement('div'), { textContent: '📣 Chủ phòng bắt đầu ván mới, dò số nha!' });
+  $('tauntBox').append(item);
+  setTimeout(() => item.remove(), 3000);
+  if (!voice) return;
+  voiceCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+  voiceCtx.resume();
+  const t = voiceCtx.currentTime;
+  [67, 72, 76, 79].forEach((note, i) => tone(voiceCtx, voiceCtx.destination, note, t + i * 0.13, i === 3 ? 0.45 : 0.16, 'square', 0.16));
+  Music.duck(true);
+  setTimeout(() => { if (!voiceNode) Music.duck(false); }, 2800);
+  try {
+    startBuffer ||= await voiceCtx.decodeAudioData(await (await fetch('batdau.mp3')).arrayBuffer());
+    const node = voiceCtx.createBufferSource();
+    node.buffer = startBuffer;
+    node.connect(voiceCtx.destination);
+    node.start(Math.max(voiceCtx.currentTime, t + 0.75));
+  } catch {} // thiếu file thì vẫn còn tiếng kèn
+}
 function stopCall() {
   const node = voiceNode;
   voiceNode = null;
@@ -138,13 +159,14 @@ socket.on('state', s => {
   // Bỏ đánh dấu các số không còn nằm trong số đã gọi (ví dụ ván mới)
   const stale = [...marked].filter(n => !s.called.includes(n));
   if (stale.length) { stale.forEach(n => marked.delete(n)); save(); renderTicket(); }
+  // Chỉ báo khi mở ván mới, không báo khi Tiếp tục sau tạm dừng
+  if (state?.status === 'waiting' && s.status === 'playing') announceStart();
   state = s;
   const isHost = s.players.find(p => p.id === me.id)?.host;
   const last = s.called.at(-1);
 
   $('roomCode').textContent = s.code;
   $('ball').textContent = last ?? '–';
-  state = s;
   if (!s.called.length) stopCall();
   if (voice && last && last !== lastSpoken && s.status !== 'waiting') callNumber(last);
   lastSpoken = last ?? null;
